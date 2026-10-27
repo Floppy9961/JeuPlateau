@@ -397,6 +397,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 #modale {
   position: fixed; inset: 0;
+  /* Centrée sur la zone de jeu (le plateau), pas sur toute la fenêtre : voir cadrerJeu dans ui.js */
+  padding: var(--jeu-h, 0) var(--jeu-d, 0) var(--jeu-b, 0) var(--jeu-g, 0);
   background: rgba(10, 8, 6, .65);
   display: flex; align-items: center; justify-content: center;
   z-index: 50;
@@ -408,8 +410,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   border: 1px solid var(--bord);
   border-radius: 14px;
   padding: 20px 24px;
-  max-width: min(920px, 94vw);
-  max-height: 90vh; overflow: auto;
+  max-width: min(920px, calc(var(--jeu-l, 100vw) - 32px));
+  max-height: min(90vh, calc(100vh - var(--jeu-h, 0px) - var(--jeu-b, 0px) - 16px)); overflow: auto;
   box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
   animation: monte .25s ease-out;
 }
@@ -540,10 +542,11 @@ body.intro #aide-camera { opacity: 0; }
 
 /* Le livre des noms : deux pages et une couverture qui pivote autour du dos. */
 #livre {
-  --page-l: min(340px, 44vw);
+  --page-l: min(340px, calc(var(--jeu-l, 100vw) * .44));
   --page-h: calc(var(--page-l) * 1.36);
   position: fixed; inset: 0; z-index: 200;
   display: grid; place-items: center;
+  padding: var(--jeu-h, 0) var(--jeu-d, 0) var(--jeu-b, 0) var(--jeu-g, 0);
   background: rgba(8, 6, 4, .55);
   perspective: 1800px;
   animation: fondu .5s ease-out;
@@ -647,7 +650,7 @@ body.intro #aide-camera { opacity: 0; }
 
 /* « <nom> COMMENCE » */
 .annonce {
-  position: fixed; left: 50%; top: 50%; z-index: 210;
+  position: fixed; left: var(--jeu-cx, 50%); top: var(--jeu-cy, 50%); z-index: 210;
   display: flex; flex-direction: column; align-items: center;
   pointer-events: none;
   font-family: Georgia, "Palatino Linotype", serif;

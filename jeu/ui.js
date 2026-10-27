@@ -679,6 +679,23 @@
     globale: plateau('<rect x="4" y="4" width="12" height="16" rx="1" fill="currentColor" opacity=".55"/>'),
   };
 
+  // Ce qui s'affiche « au centre » (livre, annonce, fenêtres de choix) se centre sur la zone de jeu,
+  // c'est-à-dire le plateau, et non sur toute la fenêtre : le journal occupe la droite de l'écran.
+  function cadrerJeu() {
+    const r = $('#scene').getBoundingClientRect();
+    const st = document.documentElement.style;
+    st.setProperty('--jeu-g', `${r.left}px`);
+    st.setProperty('--jeu-d', `${innerWidth - r.right}px`);
+    st.setProperty('--jeu-h', `${r.top}px`);
+    st.setProperty('--jeu-b', `${innerHeight - r.bottom}px`);
+    st.setProperty('--jeu-l', `${r.width}px`);
+    st.setProperty('--jeu-cx', `${r.left + r.width / 2}px`);
+    st.setProperty('--jeu-cy', `${r.top + r.height / 2}px`);
+  }
+  cadrerJeu();
+  new ResizeObserver(cadrerJeu).observe($('#scene'));
+  addEventListener('resize', cadrerJeu);
+
   // Les icônes de ressource sont prêtes avant de dessiner la moindre carte.
   Icones.charger().catch(() => {}).then(() => {
     Table3D.init($('#scene'), {
