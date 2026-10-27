@@ -80,7 +80,7 @@ LES FAMILLES DE CARTES
 - Jaunes : rapportent de l'or, des réductions de commerce, des productions
   au choix, ou de l'or par carte en Âge III. La Chambre de commerce
   donne 3 pièces par carte grise, et 3 PV par carte grise en fin de partie.
-- Rouges : donnent des boucliers pour l'Âge en cours.
+- Rouges : donnent des boucliers.
 - Violettes (guildes) : rapportent de l'or et des PV selon ce qui est le
   plus grand des deux cités (« max »).
 
@@ -96,7 +96,7 @@ Les 8 découvertes :
   Irrigation      : produit 1 bois, argile ou pierre au choix.
   Alphabet        : 1 PV par carte bleue en fin de partie.
   Monnaie frappée : +6 pièces, et chaque vente rapporte 1 pièce de plus.
-  Bronze          : +2 boucliers pour l'Âge en cours.
+  Bronze          : +2 boucliers.
   Astronomie      : 3 PV, et on rejoue.
   Routes          : chaque ressource achetée coûte 1 de moins (minimum 1).
   Mécanique       : +3 pièces à chaque nouveau monument bâti.
@@ -105,12 +105,11 @@ Les 8 découvertes :
 
 LE MILITAIRE
 ------------
-- Les boucliers se cumulent pendant l'Âge et repartent de zéro à chaque
-  nouvel Âge.
-- En fin d'Âge :
-    * On compare les boucliers des deux joueurs.
-    * Le pion avance de la différence vers la capitale du perdant.
-    * La piste va de -9 à +9.
+- Les boucliers se cumulent pendant toute la partie (pas de remise à zéro).
+- Chaque bouclier gagné fait avancer le pion d'une case vers la capitale
+  adverse, immédiatement (carte rouge, monument ou découverte).
+- La piste va de -9 à +9 : le pion reflète en permanence l'écart de
+  boucliers entre les deux joueurs.
 - Pillages (une seule fois chacun, de chaque côté) :
     * Quand le pion atteint la case 3, le joueur menacé perd 2 pièces.
     * Quand il atteint la case 6, il perd 5 pièces.
@@ -156,8 +155,8 @@ en une seule fois, avec un gain immédiat.
 
 FIN DE PARTIE : 3 FAÇONS DE GAGNER
 ----------------------------------
-1. Suprématie militaire : le pion atteint la case 9 (la capitale adverse)
-   en fin d'Âge. Victoire immédiate.
+1. Suprématie militaire : le pion atteint la case 9 (la capitale adverse).
+   Victoire immédiate, même en plein Âge.
 2. Suprématie du Savoir : réunir les 6 symboles scientifiques différents
    (astre, fiole, engrenage, compas, parchemin, balance) dans sa cité.
    Victoire immédiate. Les découvertes ne comptent pas pour cette victoire.

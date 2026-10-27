@@ -226,7 +226,7 @@
     hud.innerHTML = `
       <h2>${j.nom}</h2>
       <span class="or" data-or title="Pièces">${piece(j.or)}</span>
-      <span class="bouclier" title="Boucliers de l'Âge">${icone('guerre', "Boucliers de l'Âge", '⚔')} ${j.boucliersAge}</span>
+      <span class="bouclier" title="Boucliers">${icone('guerre', 'Boucliers', '⚔')} ${j.boucliers}</span>
       <span class="pv" title="Points estimés">${pv(Jeu.score(ji).total)}</span>
       <span class="hud-groupe"><span class="label">Production</span>${fixe}${choix}${fixe || choix ? '' : '<span class="vide">aucune</span>'}</span>
       <span class="hud-groupe"><span class="label">Achat</span>${prix}</span>
