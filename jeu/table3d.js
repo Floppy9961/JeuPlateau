@@ -1856,10 +1856,22 @@ const Table3D = (() => {
     return g;
   }
 
-  // Sablier : deux plateaux de chêne tourné à moulures, trois colonnettes, bagues de laiton, double ampoule de verre
-  // (paroi épaisse, reflets), tas de sable et mince filet qui coule ; un peu de sable renversé sur le plateau.
+  // Sablier : deux plateaux de chêne tourné à moulures, trois colonnettes, bagues de laiton, double ampoule de verre,
+  // un peu de sable renversé sur le plateau. Le sable s'écoule du haut vers le bas en 60 s pile ; le sablier se soulève
+  // alors, se retourne en l'air (sans toucher la table) et se repose, puis tout recommence.
+  // L'objet est symétrique haut/bas (colonnettes à 0°, 120°, 240° : symétriques aussi autour de l'axe du retournement) :
+  // en fin de retournement, on remet sa rotation à zéro et on échange les deux ampoules sans que rien ne bouge à l'écran.
+  const SABLIER = { duree: 60, levee: 0.45, rotation: 1.1, pose: 0.45, hauteur: 0.24 };
+
   function sablier() {
     const g = new THREE.Group();
+    const pivot = new THREE.Group();   // centre du sablier : c'est lui qui se lève et se retourne
+    pivot.position.y = 0.5;
+    g.add(pivot);
+    const corps = new THREE.Group();
+    corps.position.y = -0.5;
+    pivot.add(corps);
+
     const grain = texBois(256, 256, '#5a3416', 11);
     grain.repeat.set(1.5, 1.5);
     const bois = new THREE.MeshStandardMaterial({ map: grain, roughness: 0.55 });
@@ -1867,88 +1879,470 @@ const Table3D = (() => {
     // Plateau : disque épais, gorge, bandeau, chanfrein
     const plateau = [[0, 0], [0.32, 0], [0.345, 0.01], [0.35, 0.035], [0.33, 0.045], [0.33, 0.06], [0.355, 0.07], [0.35, 0.095], [0.3, 0.105],
       [0.27, 0.11], [0.24, 0.125], [0.2, 0.13], [0, 0.13]];
-    const bas = objet(tour(plateau, 32), bois);
-    g.add(bas);
+    corps.add(objet(tour(plateau, 32), bois));
     const haut = objet(tour(plateau, 32), bois, 0, 1.0, 0);
     haut.rotation.x = Math.PI;
-    g.add(haut);
-    for (const y of [0.0, 1.0]) {      // bague de laiton sous chaque plateau
-      const b = objet(new THREE.TorusGeometry(0.335, 0.01, 6, 36), laiton, 0, y + (y ? -0.07 : 0.07), 0);
+    corps.add(haut);
+    for (const y of [0.07, 0.93]) {      // bague de laiton contre chaque plateau
+      const b = objet(new THREE.TorusGeometry(0.335, 0.01, 6, 36), laiton, 0, y, 0);
       b.rotation.x = Math.PI / 2;
-      g.add(b);
+      corps.add(b);
     }
-    // Colonnettes tournées : bagues, renflements, boules aux extrémités
+    // Colonnettes tournées, symétriques, enfoncées autant dans chaque plateau (de 0.07 à 0.93)
     const colonne = tour([[0, 0], [0.03, 0], [0.04, 0.03], [0.026, 0.07], [0.03, 0.12], [0.05, 0.16], [0.03, 0.22], [0.027, 0.3], [0.036, 0.36], [0.045, 0.43],
       [0.036, 0.5], [0.027, 0.56], [0.03, 0.64], [0.05, 0.7], [0.03, 0.74], [0.026, 0.79], [0.04, 0.83], [0.03, 0.86], [0, 0.86]], 12);
     for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.5;
-      g.add(objet(colonne, bois, Math.cos(a) * 0.255, 0.13, Math.sin(a) * 0.255));
+      const a = (i / 3) * Math.PI * 2;
+      corps.add(objet(colonne, bois, Math.cos(a) * 0.255, 0.07, Math.sin(a) * 0.255));
     }
-    // Verre : coque épaisse en deux ampoules, goulot étroit, bords roulés
+    // Verre : deux ampoules, goulot étroit à mi-hauteur (0.5), bords roulés
     const verre = new THREE.MeshStandardMaterial({ color: 0xdff0f3, transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide });
     const pro = [[0.05, 0.13], [0.12, 0.14], [0.17, 0.2], [0.195, 0.3], [0.19, 0.4], [0.15, 0.5], [0.09, 0.6], [0.04, 0.66], [0.028, 0.7], [0.04, 0.74],
       [0.09, 0.8], [0.15, 0.9], [0.19, 1.0], [0.195, 1.1], [0.17, 1.2], [0.12, 1.26], [0.05, 1.27]];
-    // Ampoules : de 0.13 à 0.87 — on resserre l'échelle sur la hauteur disponible
     const k = 0.74 / (1.27 - 0.13);
-    const geoVerre = tour(pro.map(([r, y]) => [r, 0.13 + (y - 0.13) * k]), 28);
-    g.add(objet(geoVerre, verre));
-    const rebord = (y) => { const t = objet(new THREE.TorusGeometry(0.052, 0.012, 6, 20), verre, 0, y, 0); t.rotation.x = Math.PI / 2; g.add(t); };
+    const profil = pro.map(([r, y]) => [r, 0.13 + (y - 0.13) * k]);
+    const verreMesh = objet(tour(profil, 28), verre);
+    verreMesh.renderOrder = 2;
+    corps.add(verreMesh);
+    const rebord = (y) => { const t = objet(new THREE.TorusGeometry(0.052, 0.012, 6, 20), verre, 0, y, 0); t.rotation.x = Math.PI / 2; corps.add(t); };
     rebord(0.14); rebord(0.86);
-    // Sable : tas en bas (pente), réserve en haut, filet fin au milieu, quelques grains renversés
-    const sable = new THREE.MeshStandardMaterial({ color: 0xdcb261, roughness: 1, flatShading: true });
-    g.add(objet(tour([[0, 0.135], [0.17, 0.15], [0.19, 0.2], [0.14, 0.26], [0.07, 0.31], [0, 0.34]], 14), sable));
-    g.add(objet(tour([[0, 0.5], [0.04, 0.52], [0.1, 0.6], [0.14, 0.72], [0.13, 0.78], [0, 0.78]], 14), sable));
-    g.add(objet(new THREE.CylinderGeometry(0.004, 0.004, 0.2, 4), sable, 0, 0.42, 0));
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4, r = 0.36 + (i % 3) * 0.04;
-      g.add(objet(new THREE.IcosahedronGeometry(0.01 + (i % 2) * 0.005, 0), sable, Math.cos(a) * r, 0.135 + 0.01, Math.sin(a) * r));
+
+    // Rayon intérieur de l'ampoule du bas à la hauteur y (de 0.14 au goulot, 0.5).
+    const bas = profil.filter(([, y]) => y <= 0.5 + 1e-6);
+    const rayon = (y) => {
+      for (let i = 1; i < bas.length; i++) {
+        const [r0, y0] = bas[i - 1], [r1, y1] = bas[i];
+        if (y <= y1) return Math.max(0, (r0 + (r1 - r0) * (y - y0) / (y1 - y0)) * 0.9 - 0.006);
+      }
+      return bas[bas.length - 1][0] * 0.9 - 0.006;
+    };
+    // Volume cumulé depuis le fond, pour garder la même quantité de sable quelle que soit sa forme.
+    const FOND = 0.15, GOULOT = 0.5, NV = 240;
+    const cumul = [0];
+    for (let i = 1; i <= NV; i++) {
+      const y = FOND + ((GOULOT - FOND) * (i - 0.5)) / NV;
+      cumul.push(cumul[i - 1] + Math.PI * rayon(y) ** 2 * ((GOULOT - FOND) / NV));
     }
+    const vol = (y) => {
+      const t = clamp((y - FOND) / (GOULOT - FOND), 0, 1) * NV;
+      const i = Math.min(NV - 1, Math.floor(t));
+      return cumul[i] + (cumul[i + 1] - cumul[i]) * (t - i);
+    };
+    const hauteurPour = (v) => {
+      if (v <= 0) return FOND;
+      let lo = FOND, hi = GOULOT;
+      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (vol(m) < v) lo = m; else hi = m; }
+      return (lo + hi) / 2;
+    };
+    const V = vol(GOULOT) * 0.6;                     // quantité de sable
+    const PLEIN_BAS = hauteurPour(V);                // niveau du tas quand tout est en bas
+
+    // Sable d'une ampoule, dans le repère de l'ampoule du bas : tranche de y0 à y1, chaque face bombée vers +y de c0 / c1
+    // (tas en cône dessus, cratère qui se creuse vers le goulot). L'ampoule du haut utilise le même repère, en miroir.
+    const NP = 16;
+    const sableMat = new THREE.MeshStandardMaterial({ color: 0xdcb261, roughness: 1, flatShading: true, side: THREE.DoubleSide });
+    const masse = (miroir) => {
+      const geo = tour(Array.from({ length: NP }, (_, i) => [0.01, FOND + i * 0.01]), 18);
+      geo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+      const m = objet(geo, sableMat);
+      if (miroir) { m.scale.y = -1; m.position.y = 1; }
+      corps.add(m);
+      return m;
+    };
+    const sableBas = masse(false);
+    const sableHaut = masse(true);
+    const pts = Array.from({ length: NP }, () => [0, 0]);
+    const segs = 18;
+    function formeSable(m, y0, c0, y1, c1) {
+      m.visible = y1 - y0 > 0.004;
+      if (!m.visible) return;
+      pts[0] = [0, y0 + c0];
+      for (let i = 1; i < NP - 1; i++) {
+        const y = y0 + ((y1 - y0) * (i - 1)) / (NP - 3);
+        pts[i] = [rayon(y), y];
+      }
+      pts[NP - 1] = [0, Math.min(GOULOT, y1 + c1)];
+      const p = m.geometry.attributes.position;
+      let n = 0;
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        const sin = Math.sin(a), cos = Math.cos(a);
+        for (let i = 0; i < NP; i++) {
+          const [r, y] = pts[i];
+          p.setXYZ(n++, r * sin, y, r * cos);
+        }
+      }
+      p.needsUpdate = true;
+      m.geometry.computeBoundingSphere();
+    }
+    // Tas en bas : du fond jusqu'au niveau de volume v, cône dessus.
+    const tas = (v) => {
+      const y1 = hauteurPour(v);
+      return [FOND, 0, y1, Math.min(0.07, (y1 - FOND) * 0.9, GOULOT - 0.02 - y1)];
+    };
+    // Réserve en haut (repère miroir) : du niveau jusqu'au goulot, cratère vers le goulot.
+    const reserve = (v) => {
+      const y0 = hauteurPour(vol(GOULOT) - v);
+      return [y0, Math.min(0.05, (GOULOT - y0) * 0.6), GOULOT, 0];
+    };
+
+    // Filet de sable : du goulot au sommet du tas (repère du corps, ampoule du bas).
+    const filet = objet(new THREE.CylinderGeometry(0.005, 0.005, 1, 5), sableMat);
+    filet.castShadow = false;
+    corps.add(filet);
+    const placerFilet = (haut, bas) => {
+      filet.visible = haut - bas > 0.003;
+      filet.scale.y = Math.max(0.001, haut - bas);
+      filet.position.y = (haut + bas) / 2;
+    };
+
+    // Grains renversés sur la table (hors du pivot : ils restent posés quand le sablier se lève)
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4, r = 0.4 + (i % 3) * 0.04;
+      g.add(objet(new THREE.IcosahedronGeometry(0.01 + (i % 2) * 0.005, 0), sableMat, Math.cos(a) * r, 0.01, Math.sin(a) * r));
+    }
+
+    const lisse = (t) => t * t * (3 - 2 * t);
+    const S = SABLIER;
+    const cycle = S.duree + S.levee + S.rotation + S.pose;
+    const CHUTE = 0.18; // temps de chute du sable du goulot au tas
+    let debut = null; // le premier cycle part d'un sablier plein, quel que soit le moment du chargement
+    anims.push((t) => {
+      if (debut === null) debut = t;
+      const c = (t - debut) % cycle;
+      if (c < S.duree) {
+        // Écoulement : quantité en haut décroît linéairement de V à 0 en S.duree secondes.
+        const f = 1 - c / S.duree;
+        pivot.position.y = 0.5;
+        pivot.rotation.x = 0;
+        formeSable(sableHaut, ...reserve(f * V));
+        const [y0, , y1, c1] = tas((1 - f) * V);
+        formeSable(sableBas, y0, 0, y1, c1);
+        const sommet = sableBas.visible ? y1 + c1 : FOND;
+        // Le premier grain met un instant à tomber
+        placerFilet(GOULOT, Math.max(sommet, GOULOT - (c / CHUTE) * (GOULOT - sommet)));
+        return;
+      }
+      let d = c - S.duree;
+      sableHaut.visible = false;
+      // Les derniers grains finissent leur chute pendant que le sablier commence à se lever.
+      const sommet = PLEIN_BAS + tas(V)[3];
+      placerFilet(Math.max(sommet, GOULOT - (d / CHUTE) * (GOULOT - sommet)), sommet);
+      if (d < S.levee) {
+        pivot.position.y = 0.5 + S.hauteur * lisse(d / S.levee);
+        pivot.rotation.x = 0;
+        formeSable(sableBas, ...tas(V));
+        return;
+      }
+      d -= S.levee;
+      filet.visible = false;
+      if (d < S.rotation) {
+        const u = d / S.rotation;
+        pivot.position.y = 0.5 + S.hauteur;
+        pivot.rotation.x = Math.PI * lisse(u);
+        // Passé l'horizontale, le sable glisse vers le goulot (volume constant).
+        const m = lisse(clamp((u - 0.4) / 0.55, 0, 1));
+        const [, , , cTas] = tas(V);
+        const [yR, cR] = reserve(V);
+        const y0 = FOND + (yR - FOND) * m;
+        const y1 = m >= 1 ? GOULOT : hauteurPour(vol(y0) + V);
+        formeSable(sableBas, y0, cR * m, y1, cTas * (1 - m));
+        return;
+      }
+      d -= S.rotation;
+      pivot.rotation.x = Math.PI;
+      pivot.position.y = 0.5 + S.hauteur * (1 - lisse(Math.min(1, d / S.pose)));
+      formeSable(sableBas, ...reserve(V));
+    });
     return g;
   }
 
-  // Rouleaux de parchemin : bords roulés, poignées en bois tourné, ruban et sceau de cire ;
-  // le second est à demi déroulé.
+  // ---------- Rouleaux de parchemin ----------
+  // Parchemin vieilli dessiné au canvas (taches, fibres, bords brunis), spirale du papier enroulé aux extrémités,
+  // baguettes de bois tourné, ruban noué et sceau de cire. Le second rouleau est en partie déroulé : la feuille sort
+  // du dessous du rouleau, s'étale sur la table, porte une écriture enluminée et se recourbe un peu au bout.
+
+  function peindreParchemin(ctx, l, h, alea, bordure = true) {
+    ctx.fillStyle = '#e7d3a1';
+    ctx.fillRect(0, 0, l, h);
+    for (let i = 0; i < 60; i++) {       // taches et nuances
+      const x = alea() * l, y = alea() * h, r = 10 + alea() * 60;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const sombre = alea() < 0.6;
+      g.addColorStop(0, sombre ? `rgba(150,110,50,${0.05 + alea() * 0.1})` : `rgba(255,245,215,${0.08 + alea() * 0.1})`);
+      g.addColorStop(1, 'rgba(150,110,50,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 500; i++) {      // fibres
+      const x = alea() * l, y = alea() * h, a = alea() * Math.PI, lg = 3 + alea() * 9;
+      ctx.strokeStyle = `rgba(${alea() < 0.5 ? '120,85,40' : '255,248,225'},${0.06 + alea() * 0.08})`;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * lg, y + Math.sin(a) * lg); ctx.stroke();
+    }
+    if (bordure) {                       // bords brunis
+      const e = Math.min(l, h) * 0.14;
+      [[0, 0, l, e, 0, 0, 0, e], [0, h - e, l, e, 0, h, 0, h - e], [0, 0, e, h, 0, 0, e, 0], [l - e, 0, e, h, l, 0, l - e, 0]].forEach(([x, y, w, hh, x0, y0, x1, y1]) => {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, 'rgba(110,70,25,.45)');
+        g.addColorStop(1, 'rgba(110,70,25,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, w, hh);
+      });
+    }
+  }
+
+  // Corps d'un rouleau : u fait le tour, v suit la longueur (bords brunis aux deux bouts, bord de la dernière feuille).
+  function texRouleauParchemin() {
+    const [cv, ctx] = toile(256, 512);
+    peindreParchemin(ctx, 256, 512, generateur(71), false);
+    const brun = (y0, y1) => {
+      const g = ctx.createLinearGradient(0, y0, 0, y1);
+      g.addColorStop(0, 'rgba(105,65,20,.55)');
+      g.addColorStop(1, 'rgba(105,65,20,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, Math.min(y0, y1), 256, Math.abs(y1 - y0));
+    };
+    brun(0, 46); brun(512, 466);
+    // Bord de la feuille extérieure : fine ombre le long du rouleau
+    const g = ctx.createLinearGradient(0, 0, 14, 0);
+    g.addColorStop(0, 'rgba(70,45,15,.55)');
+    g.addColorStop(1, 'rgba(70,45,15,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 14, 512);
+    const t = texture(cv);
+    t.wrapS = THREE.RepeatWrapping;
+    return t;
+  }
+
+  // Feuille déroulée : bords légèrement déchiquetés (transparence), titre rouge à lettrine dorée, lignes d'écriture
+  // et une petite carte avec sa rose des vents.
+  function texFeuille() {
+    const L = 512, H = 400;
+    const [cv, ctx] = toile(L, H);
+    const alea = generateur(29);
+    peindreParchemin(ctx, L, H, alea);
+    // Bords déchiquetés : on efface un liseré irrégulier sur les côtés et le bout (pas du côté du rouleau, en haut)
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    for (let y = 0; y <= H; y += 6) ctx.lineTo(1 + alea() * 4, y);
+    for (let x = 0; x <= L; x += 6) ctx.lineTo(x, H - 1 - alea() * 6);
+    for (let y = H; y >= 0; y -= 6) ctx.lineTo(L - 1 - alea() * 4, y);
+    ctx.lineTo(L, 0); ctx.lineTo(L + 10, -10); ctx.lineTo(L + 10, H + 10); ctx.lineTo(-10, H + 10); ctx.lineTo(-10, -10);
+    ctx.closePath();
+    ctx.fill('evenodd');
+    ctx.globalCompositeOperation = 'source-over';
+
+    const encre = '#3b2414';
+    // Lettrine dorée encadrée
+    ctx.fillStyle = '#8c1d18';
+    ctx.fillRect(44, 54, 54, 54);
+    ctx.strokeStyle = '#d9b25a'; ctx.lineWidth = 3; ctx.strokeRect(47, 57, 48, 48);
+    ctx.fillStyle = '#f2cf72';
+    ctx.font = `bold 46px ${SERIF}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('C', 71, 83);
+    // Titre
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#8c1d18';
+    ctx.font = `italic bold 30px ${SERIF}`;
+    ctx.fillText('hronique des Cités', 108, 92);
+    // Lignes d'écriture
+    ctx.fillStyle = encre;
+    ctx.font = `italic 17px ${SERIF}`;
+    const lignes = [
+      'En l’an de grâce, deux cités se disputèrent',
+      'le marché, les monuments et la gloire.',
+      'Qui bâtit le plus haut, qui commerce le mieux,',
+      'qui découvre les secrets des sages…',
+      'Ainsi commença la longue rivalité.',
+    ];
+    lignes.forEach((t, i) => ctx.fillText(t, 44, 140 + i * 26, 270));
+    // Petite carte à droite : côte, rivière, deux cités et rose des vents
+    ctx.save();
+    ctx.translate(340, 120);
+    ctx.strokeStyle = encre; ctx.lineWidth = 1.6;
+    ctx.strokeRect(0, 0, 130, 150);
+    ctx.beginPath();
+    ctx.moveTo(8, 30); ctx.bezierCurveTo(40, 10, 70, 60, 120, 40);
+    ctx.moveTo(30, 145); ctx.bezierCurveTo(45, 110, 80, 100, 70, 60);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(60,110,150,.35)';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(130, 0); ctx.lineTo(120, 40); ctx.bezierCurveTo(70, 60, 40, 10, 8, 30); ctx.lineTo(0, 30); ctx.fill();
+    const cite = (x, y, c) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(x - 6, y - 4, 12, 8);
+      ctx.beginPath(); ctx.moveTo(x - 7, y - 4); ctx.lineTo(x, y - 11); ctx.lineTo(x + 7, y - 4); ctx.fill();
+    };
+    cite(40, 90, '#2f5f9a');
+    cite(100, 120, '#9a2f2f');
+    ctx.save();
+    ctx.translate(104, 76);
+    ctx.fillStyle = encre;
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(3, 0); ctx.lineTo(-3, 0); ctx.fill();
+    }
+    ctx.restore();
+    ctx.restore();
+    // Signature et petit cachet rouge
+    ctx.font = `italic 16px ${SERIF}`;
+    ctx.fillStyle = encre;
+    ctx.fillText('Le scribe du roi', 300, 320);
+    ctx.fillStyle = 'rgba(140,25,20,.85)';
+    ctx.beginPath(); ctx.arc(440, 330, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,200,170,.35)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(440, 330, 11, 0, Math.PI * 2); ctx.stroke();
+    return texture(cv);
+  }
+
+  // Spirale du papier enroulé, vue au bout du rouleau (dans le plan YZ).
+  function geoSpirale(r0, r1, tours, ep) {
+    const n = Math.round(tours * 40);
+    const pos = [];
+    const idx = [];
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * tours * Math.PI * 2;
+      const r = r0 + ((r1 - r0) * i) / n;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      pos.push(0, ca * r, sa * r, 0, ca * (r - ep), sa * (r - ep));
+      if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Bande plate suivant une ligne brisée (points [x, y, z]), de largeur l le long de x : rubans.
+  function geoBande(points, l) {
+    const pos = [];
+    const idx = [];
+    points.forEach(([x, y, z], i) => {
+      pos.push(x - l / 2, y, z, x + l / 2, y, z);
+      if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   function rouleaux() {
+    const racine = new THREE.Group();
     const g = new THREE.Group();
-    const poignee = tour([[0, 0], [0.03, 0], [0.04, 0.02], [0.025, 0.05], [0.045, 0.08], [0.03, 0.1], [0, 0.1]], 12);
-    const bois = matLisse(0x5a3418, { roughness: 0.4 });
-    const cire = matLisse(0x9c1c1c, { roughness: 0.35 });
-    const unRouleau = (l, couleur, r = 0.1) => {
+    g.position.y = 0.006; // posés sur le tapis, un peu plus haut que la table
+    racine.add(g);
+    const texCorps = texRouleauParchemin();
+    const bois = matLisse(0x4a2a12, { roughness: 0.38 });
+    const tranche = matLisse(0xcfb47c, { roughness: 0.9, side: THREE.DoubleSide });
+    const creux = matLisse(0x4a3418, { roughness: 1 });
+    const rouge = matLisse(0x9e2a24, { roughness: 0.55, side: THREE.DoubleSide });
+    const cire = matLisse(0x8e1712, { roughness: 0.28, metalness: 0.05 });
+    const pommeau = tour([[0, 0], [0.026, 0], [0.034, 0.012], [0.024, 0.028], [0.022, 0.04], [0.04, 0.06], [0.046, 0.08], [0.036, 0.1], [0.014, 0.112], [0, 0.116]], 12);
+
+    // Rouleau couché le long de x, posé sur la table (y = rayon). tour : nombre de tours de spirale visibles.
+    const unRouleau = (l, r, teinte, tours = 5) => {
       const ro = new THREE.Group();
-      const parch = matLisse(couleur, { roughness: 0.85 });
-      const corps = objet(new THREE.CylinderGeometry(r, r, l, 20), parch);
+      const mat = new THREE.MeshStandardMaterial({ map: texCorps, color: teinte, roughness: 0.85 });
+      const corps = objet(new THREE.CylinderGeometry(r, r, l, 28, 1, true), mat);
       corps.rotation.z = Math.PI / 2;
       ro.add(corps);
-      // Spirale du papier visible aux extrémités
+      const spirale = geoSpirale(r * 0.3, r * 0.99, tours, (r * 0.7) / tours * 0.45);
+      const fond = new THREE.CircleGeometry(r * 0.995, 24);
       for (const sx of [-1, 1]) {
-        const spirale = objet(new THREE.RingGeometry(r * 0.25, r, 20), matLisse(0xc9b07a, { side: THREE.DoubleSide }), sx * (l / 2 + 0.001), 0, 0);
-        spirale.rotation.y = Math.PI / 2;
-        ro.add(spirale);
-        const pg = objet(poignee, bois, sx * l / 2, 0, 0);
-        pg.rotation.z = -sx * Math.PI / 2;
-        ro.add(pg);
+        const s = objet(spirale, tranche, sx * (l / 2 + 0.002), 0, 0);
+        if (sx < 0) s.rotation.y = Math.PI;
+        ro.add(s);
+        const f = objet(fond, creux, sx * (l / 2 - 0.004), 0, 0);
+        f.rotation.y = sx * Math.PI / 2;
+        ro.add(f);
+        // Baguette qui dépasse, terminée par un pommeau tourné
+        const p = objet(pommeau, bois, sx * (l / 2 + 0.02), 0, 0);
+        p.rotation.z = -sx * Math.PI / 2;
+        ro.add(p);
       }
+      const baguette = objet(new THREE.CylinderGeometry(r * 0.26, r * 0.26, l + 0.05, 10), bois);
+      baguette.rotation.z = Math.PI / 2;
+      ro.add(baguette);
+      ro.position.y = r;
       return ro;
     };
-    const a = unRouleau(1.3, 0xe9d7a8);
-    const ruban = objet(new THREE.TorusGeometry(0.104, 0.016, 6, 20), matLisse(0xb8372f), 0, 0, 0);
-    ruban.rotation.y = Math.PI / 2;
-    a.add(ruban);
-    const sceau = objet(new THREE.CylinderGeometry(0.05, 0.055, 0.02, 14), cire, 0, 0.0, 0.11);
-    sceau.rotation.x = Math.PI / 2;
+
+    // Rouleau fermé, à l'arrière : ruban rouge, nœud dessus, pans qui retombent derrière, sceau de cire devant.
+    const R = 0.105;
+    const a = unRouleau(1.3, R, 0xffffff, 6);
+    a.position.z = -0.2;
+    const bandeau = objet(new THREE.CylinderGeometry(R + 0.004, R + 0.004, 0.05, 28, 1, true), rouge, 0.18, 0, 0);
+    bandeau.rotation.z = Math.PI / 2;
+    a.add(bandeau);
+    const noeud = objet(new THREE.SphereGeometry(0.024, 10, 8), rouge, 0.18, R + 0.012, -0.01);
+    noeud.scale.set(1.3, 0.75, 1);
+    a.add(noeud);
+    for (const s of [-1, 1]) {
+      const boucle = objet(new THREE.TorusGeometry(0.028, 0.008, 6, 14), rouge, 0.18 + s * 0.035, R + 0.016, -0.01);
+      boucle.scale.set(1.2, 0.6, 1);
+      boucle.rotation.set(Math.PI / 2 - 0.25, 0, s * 0.35);
+      a.add(boucle);
+      // Pan : part du nœud, suit le dos du rouleau puis s'étale sur la table (repère du rouleau : table à y = −R)
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const ang = Math.PI / 2 + (i / 8) * Math.PI / 2 * 0.95;
+        pts.push([0.18 + s * (0.01 + i * 0.004), Math.sin(ang) * (R + 0.006), Math.cos(ang) * (R + 0.006)]);
+      }
+      const [px, , pz] = pts[pts.length - 1];
+      for (let i = 1; i <= 4; i++) pts.push([px + s * i * 0.012, -R + 0.003, pz - i * 0.04]);
+      a.add(objet(geoBande(pts, 0.032), rouge));
+    }
+    // Sceau : galette de cire au bord irrégulier, empreinte en relief, posée sur le devant du rouleau
+    const geoSceau = tour([[0, 0], [0.05, 0], [0.056, 0.006], [0.054, 0.013], [0.044, 0.017], [0.034, 0.016], [0.03, 0.02], [0, 0.021]], 22);
+    const ps = geoSceau.attributes.position;
+    for (let i = 0; i < ps.count; i++) {
+      const x = ps.getX(i), z = ps.getZ(i);
+      const f = 1 + 0.08 * Math.sin(Math.atan2(z, x) * 5 + 1) * Math.min(1, Math.hypot(x, z) / 0.05);
+      ps.setX(i, x * f); ps.setZ(i, z * f);
+    }
+    geoSceau.computeVertexNormals();
+    const sceau = new THREE.Group();
+    sceau.add(objet(geoSceau, cire));
+    const empreinte = objet(new THREE.TorusGeometry(0.018, 0.003, 4, 16), cire, 0, 0.021, 0);
+    empreinte.rotation.x = Math.PI / 2;
+    sceau.add(empreinte);
+    sceau.add(objet(new THREE.CylinderGeometry(0.006, 0.006, 0.006, 6), cire, 0, 0.023, 0));
+    const angSceau = 0.55; // depuis le haut, vers l'avant
+    sceau.position.set(-0.25, Math.cos(angSceau) * (R - 0.002), Math.sin(angSceau) * (R - 0.002));
+    sceau.rotation.x = angSceau;
     a.add(sceau);
-    a.position.set(0, 0.1, 0);
     g.add(a);
-    // Demi-déroulé : la feuille s'étale à plat devant le rouleau
-    const b = unRouleau(1.0, 0xdcc48e, 0.08);
-    b.position.set(0.1, 0.08, 0.32);
-    b.rotation.y = 0.2;
-    const feuille = objet(new THREE.BoxGeometry(0.86, 0.004, 0.45), matLisse(0xe6d2a0, { roughness: 0.9 }), 0, -0.078, 0.24);
-    b.add(feuille);
-    // Quelques lignes d'écriture
-    for (let i = 0; i < 4; i++) b.add(objet(new THREE.BoxGeometry(0.6 - (i % 2) * 0.15, 0.001, 0.012), matLisse(0x5a4630), -0.05, -0.075, 0.12 + i * 0.07));
+
+    // Rouleau en partie déroulé, devant : la feuille sort du dessous et s'étale vers l'avant (+z).
+    const r = 0.08, largeur = 0.92, long = 0.62, boucleFin = 0.06;
+    const b = unRouleau(largeur, r, 0xf1e6cc, 4);
+    b.position.z = 0.16;
     g.add(b);
-    return g;
+    const geoF = new THREE.PlaneGeometry(largeur, long, 1, 36);
+    const pf = geoF.attributes.position;
+    const droit = long - boucleFin * 2.2;
+    for (let i = 0; i < pf.count; i++) {
+      const sLong = long / 2 - pf.getY(i);        // 0 sous le rouleau, long au bout
+      let y = 0.002, z = sLong;
+      if (sLong > droit) {                        // le bout se recourbe vers le haut
+        const phi = (sLong - droit) / boucleFin;
+        z = droit + Math.sin(phi) * boucleFin;
+        y = 0.002 + (1 - Math.cos(phi)) * boucleFin;
+      } else if (sLong > r * 1.2) {               // légère ondulation, jamais sous la table
+        y += 0.004 * (1 - Math.cos(((sLong - r * 1.2) / (droit - r * 1.2)) * Math.PI * 2)) * 0.5;
+      }
+      pf.setXYZ(i, pf.getX(i), y, z);
+    }
+    geoF.computeVertexNormals();
+    const feuille = objet(geoF, new THREE.MeshStandardMaterial({ map: texFeuille(), roughness: 0.9, side: THREE.DoubleSide, alphaTest: 0.5 }), 0, 0, 0.16);
+    feuille.castShadow = true;
+    g.add(feuille);
+    return racine;
   }
 
   // Bourse en cuir froncée, cordon noué, quelques pièces échappées.
@@ -2009,7 +2403,7 @@ const Table3D = (() => {
     poser(bougie(0.75), -7.3, 4.7, 1.2);
     poser(livres(), -7.6, -4.3, 0.35);
     poser(encrier(), 7.1, 3.7, -0.4);
-    poser(sablier(), -7.0, 0.4, 0.3);
+    poser(sablier(), -7.0, 0.4, 0); // retourné autour de x : il balaie seulement vers l'avant et l'arrière
     poser(rouleaux(), 7.3, -0.4, 0.15);
     poser(bourse(), -6.7, 7.4, 0.6);
     poser(gobelet(), 5.2, 7.7, 0.5);
@@ -3736,7 +4130,7 @@ const Table3D = (() => {
   }
 
   // Bandeau de production posé entre la cité et le marché : or, puis bois argile pierre, puis verre papyrus.
-  // Chaque case porte le petit modèle 3D de la ressource, et par-dessus, en HTML, ce qu'a (or) ou produit
+  // Chaque case porte le petit modèle 3D (fixe) de la ressource, et par-dessus, en HTML, ce qu'a (or) ou produit
   // (ressources) le joueur. Une ressource non produite est estompée.
   const GROUPES_PROD = [['or'], ['bois', 'argile', 'pierre'], ['verre', 'papyrus']];
   const PROD = { ecart: 0.5, l: 5.4, z: 2.3, taille: 0.62 };
@@ -3775,7 +4169,7 @@ const Table3D = (() => {
         const etiquette = document.createElement('span');
         etiquette.className = 'compte-prod';
         conteneur.append(etiquette);
-        cases[r] = { support, modele, materiaux, etiquette, base: modele.rotation.y, hauteur: dim.y * k, phase: Math.random() * 6, n: null };
+        cases[r] = { support, materiaux, etiquette, hauteur: dim.y * k, n: null };
         x += pas;
       }
     });
@@ -3806,9 +4200,9 @@ const Table3D = (() => {
     }
   }
 
-  // À chaque image : les modèles se balancent doucement et les chiffres suivent leur modèle à l'écran.
+  // À chaque image : les chiffres suivent leur modèle à l'écran.
   const pointEcran = new THREE.Vector3();
-  function majBandeaux(tps) {
+  function majBandeaux() {
     const larg = conteneur.clientWidth;
     const haut = conteneur.clientHeight;
     const cache = biblio.k > 0.05 || !plateauGroupe.visible;
@@ -3823,7 +4217,6 @@ const Table3D = (() => {
       const px = Math.hypot((b.x - a.x) * larg / 2, (b.y - a.y) * haut / 2);
       const police = `${clamp(px * 0.42, 10, 30).toFixed(1)}px`;
       for (const c of Object.values(cases)) {
-        c.modele.rotation.y = c.base + Math.sin(tps * 0.7 + c.phase) * 0.35;
         const e = c.etiquette;
         pointEcran.set(0, c.hauteur * 0.5, 0).applyMatrix4(c.support.matrixWorld).project(camera);
         const visible = !cache && g.visible && pointEcran.z < 1 && Math.abs(pointEcran.x) < 1.05 && Math.abs(pointEcran.y) < 1.05;
@@ -5403,7 +5796,7 @@ const Table3D = (() => {
     });
 
     majApercu();
-    majBandeaux(tps);
+    majBandeaux();
     renderer.render(scene, camera);
     requestAnimationFrame(boucle);
   }
