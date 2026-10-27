@@ -10,6 +10,7 @@
 
   let selection = null; // { r, k } : carte du marché choisie
   let vue = null; // joueur assis côté caméra
+  let enIntro = false; // animation de début de partie : aucune interaction avec le jeu
 
   const hudDe = (ji) => $(`.hud[data-joueur="${ji}"]`);
 
@@ -231,6 +232,7 @@
   }
 
   function renderModale(s) {
+    if (enIntro) return;
     if (s.phase === 'draftMonuments') return modaleDraft(s);
     if (s.phase === 'decouverte') return modaleDecouverte(s);
     if (s.phase === 'choixPremier') return modalePremier(s);
@@ -407,10 +409,161 @@
 
   // ---------- Démarrage ----------
 
-  function nouvelle() {
+  // ---------- Début de partie ----------
+
+  // 1. le livre des noms ; 2. le plateau nu ; 3. les plaques des noms ; 4. les tapis qui se déroulent ;
+  // 5. cartes, piste et pièces qui tombent en cascade ; 6. l'annonce du premier joueur. Le jeu s'ouvre ensuite.
+  async function nouvelle() {
     selection = null;
-    Jeu.nouvellePartie(['Joueur 1', 'Joueur 2']);
+    enIntro = true;
+    document.body.classList.add('intro');
+    fermerModale();
+    Table3D.introPreparer();
+    const noms = await livreDesNoms();
+    const s = Jeu.nouvellePartie(noms);
+    s.evenements.length = 0;
+    renderStatut(s);
+    renderJournal(s);
+    await Table3D.introPlateau();
+    await Table3D.introBandeaux(noms);
+    await Table3D.introTapis();
+    await Table3D.introDetails(s);
+    await annoncer(s.joueurs[s.courant].nom);
+    enIntro = false;
+    document.body.classList.remove('intro');
+    Table3D.verrouiller(false);
+    montrerVue('globale');
     render();
+  }
+
+  // Un livre s'ouvre : page de gauche pour le joueur 1, page de droite pour le joueur 2.
+  // Le curseur reste dans la case du joueur qui écrit ; Entrée ou la coche valide son nom.
+  function livreDesNoms() {
+    const champ = (i) => `
+      <div class="page-contenu">
+        <h2>Joueur ${i + 1} :</h2>
+        <div class="case-nom">
+          <input data-i="${i}" type="text" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Nom du joueur ${i + 1}" ${i ? 'disabled' : ''}>
+          <button class="coche" data-i="${i}" type="button" title="Valider" aria-label="Valider le nom du joueur ${i + 1}" ${i ? 'disabled' : ''}>✓</button>
+        </div>
+        <p class="consigne">Écris ton nom, puis Entrée</p>
+      </div>`;
+    const livre = elem(`
+      <div id="livre">
+        <div class="livre-corps">
+          <div class="page page-droite">${champ(1)}</div>
+          <div class="volet">
+            <div class="face couverture"><div class="titre-couverture"><span>Cités</span><span>rivales</span></div></div>
+            <div class="face page page-gauche">${champ(0)}</div>
+          </div>
+        </div>
+      </div>`);
+    document.body.append(livre);
+    const corps = $('.livre-corps', livre);
+    const volet = $('.volet', livre);
+    const champs = [0, 1].map((i) => $(`input[data-i="${i}"]`, livre));
+    const coches = [0, 1].map((i) => $(`.coche[data-i="${i}"]`, livre));
+    const noms = [];
+    let actif = -1;
+
+    // Le curseur ne quitte pas la case du joueur qui écrit.
+    livre.addEventListener('mousedown', (e) => { if (e.target !== champs[actif]) e.preventDefault(); });
+    champs.forEach((c) => c.addEventListener('blur', () => {
+      if (champs.indexOf(c) === actif) setTimeout(() => { if (champs.indexOf(c) === actif) c.focus(); });
+    }));
+
+    const demi = () => corps.offsetWidth / 4; // ferme, le livre est recentré sur sa couverture
+    const ferme = (extra = '') => `translateX(${-demi()}px) ${extra}`;
+
+    return new Promise((fini) => {
+      const activer = (i) => {
+        actif = i;
+        champs[i].disabled = false;
+        coches[i].disabled = false;
+        champs[i].closest('.page').classList.add('active');
+        champs[i].focus();
+      };
+      const valider = async (i) => {
+        if (i !== actif) return;
+        const nom = champs[i].value.replace(/[<>&"]/g, '').trim();
+        if (!nom) {
+          champs[i].closest('.case-nom').animate([
+            { transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(7px)' },
+            { transform: 'translateX(-4px)' }, { transform: 'translateX(0)' },
+          ], { duration: 350 });
+          return;
+        }
+        noms[i] = nom;
+        champs[i].value = nom;
+        champs[i].readOnly = true;
+        champs[i].closest('.page').classList.remove('active');
+        champs[i].closest('.page').classList.add('signee');
+        coches[i].disabled = true;
+        actif = -1;
+        champs[i].blur();
+        if (i === 0) return activer(1);
+        // Les deux noms sont écrits : le livre se referme puis s'envole hors du champ.
+        await attendre(650);
+        const temps = { duration: 1100, easing: 'cubic-bezier(.5, 0, .25, 1)', fill: 'forwards' };
+        volet.animate([{ transform: 'rotateY(-180deg)' }, { transform: 'rotateY(0deg)' }], temps);
+        await corps.animate([{ transform: 'translateX(0)' }, { transform: ferme() }], temps).finished;
+        await attendre(250);
+        livre.animate([{ backgroundColor: 'rgba(8, 6, 4, .55)' }, { backgroundColor: 'rgba(8, 6, 4, 0)' }],
+          { duration: 900, easing: 'ease-in', fill: 'forwards' });
+        await corps.animate([
+          { transform: ferme() },
+          { transform: ferme('translateY(20px) rotateX(8deg) scale(.98)'), offset: 0.2 },
+          { transform: ferme('translateY(-130vh) rotateX(40deg) rotateZ(-14deg) scale(.55)') },
+        ], { duration: 950, easing: 'cubic-bezier(.55, 0, .7, .4)', fill: 'forwards' }).finished;
+        livre.remove();
+        fini(noms);
+      };
+      champs.forEach((c, i) => c.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); valider(i); }
+      }));
+      coches.forEach((b, i) => b.addEventListener('click', () => valider(i)));
+
+      // Le livre arrive ferme, puis la couverture s'ouvre.
+      volet.style.transform = 'rotateY(0deg)';
+      corps.style.transform = ferme();
+      corps.animate([
+        { transform: ferme('translateY(60px) scale(.8)'), opacity: 0 },
+        { transform: ferme(), opacity: 1 },
+      ], { duration: 650, easing: 'cubic-bezier(.2, .8, .3, 1)' }).finished
+        .then(() => attendre(250))
+        .then(() => {
+          const temps = { duration: 1200, easing: 'cubic-bezier(.45, 0, .2, 1)', fill: 'forwards' };
+          volet.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(-180deg)' }], temps);
+          return corps.animate([{ transform: ferme() }, { transform: 'translateX(0)' }], temps).finished;
+        })
+        .then(() => {
+          volet.style.transform = 'rotateY(-180deg)';
+          corps.style.transform = 'none';
+          volet.getAnimations().forEach((a) => a.cancel());
+          corps.getAnimations().forEach((a) => a.cancel());
+          activer(0);
+        });
+    });
+  }
+
+  const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // « <nom> COMMENCE » en grand au milieu de l'écran.
+  async function annoncer(nom) {
+    const a = elem('<div class="annonce"><span class="annonce-nom"></span><span class="annonce-mot">commence</span></div>');
+    $('.annonce-nom', a).textContent = nom;
+    document.body.append(a);
+    await a.animate([
+      { opacity: 0, transform: 'translate(-50%, -50%) scale(.6)', filter: 'blur(8px)' },
+      { opacity: 1, transform: 'translate(-50%, -50%) scale(1.06)', filter: 'blur(0)', offset: 0.6 },
+      { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', filter: 'blur(0)' },
+    ], { duration: 650, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'forwards' }).finished;
+    await attendre(1300);
+    await a.animate([
+      { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
+      { opacity: 0, transform: 'translate(-50%, -60%) scale(1.08)' },
+    ], { duration: 500, easing: 'ease-in', fill: 'forwards' }).finished;
+    a.remove();
   }
 
   $('#btn-regles').addEventListener('click', () => $('#regles').showModal());
@@ -421,6 +574,7 @@
     if (confirm('Abandonner la partie en cours ?')) nouvelle();
   });
   document.addEventListener('keydown', (e) => {
+    if (enIntro) return;
     if (e.key === 'Escape' && selection) { selection = null; fermerModale(); }
     // A / E (clavier AZERTY) : vue précédente / suivante.
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest('input, textarea, select')) return;
@@ -465,7 +619,7 @@
   Icones.charger().catch(() => {}).then(() => {
     Table3D.init($('#scene'), {
       onClic: (r, k) => {
-        if (Jeu.etat().phase !== 'jeu') return;
+        if (enIntro || Jeu.etat().phase !== 'jeu') return;
         selection = { r, k };
         renderModale(Jeu.etat());
       },
