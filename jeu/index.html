@@ -13,6 +13,7 @@
     <div class="entete-boutons">
       <button id="btn-debug">Debug</button>
       <button id="btn-journal">Journal</button>
+      <button id="btn-bibliotheque">Bibliothèque</button>
       <button id="btn-regles">Règles</button>
       <button id="btn-nouvelle">Nouvelle partie</button>
     </div>
@@ -36,7 +37,16 @@
     <button data-debug="tour">Tour suivant</button>
     <button data-debug="tours5">+5 tours</button>
     <button data-debug="age">Âge suivant</button>
-    <button data-debug="or">+10 pièces</button>
+    <h3>Or du joueur actif</h3>
+    <div class="debug-ligne">
+      <button data-debug="or" data-n="-1">−1</button>
+      <button data-debug="or" data-n="1">+1</button>
+      <button data-debug="or" data-n="10">+10</button>
+    </div>
+    <div class="debug-ligne">
+      <input id="debug-or" type="number" min="0" value="50" aria-label="Montant d'or">
+      <button data-debug="fixerOr">Fixer</button>
+    </div>
   </div>
 
   <div id="modale" hidden></div>
@@ -65,9 +75,26 @@
     <form method="dialog"><button>Fermer</button></form>
   </dialog>
 
+  <!-- Toutes les cartes du jeu, telles qu'elles apparaissent sur le marché. -->
+  <dialog id="bibliotheque" aria-labelledby="biblio-titre">
+    <div class="biblio-entete">
+      <h2 id="biblio-titre">Bibliothèque</h2>
+      <div class="biblio-onglets" role="tablist">
+        <button role="tab" data-age="I">Âge I</button>
+        <button role="tab" data-age="II">Âge II</button>
+        <button role="tab" data-age="III">Âge III</button>
+        <button role="tab" data-age="G">Guildes</button>
+      </div>
+      <span id="biblio-compte"></span>
+      <form method="dialog"><button class="biblio-fermer" aria-label="Fermer la bibliothèque">✕</button></form>
+    </div>
+    <div id="biblio-grille"></div>
+  </dialog>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="data.js"></script>
   <script src="modeles.js"></script>
+  <script src="tresor.js"></script>
   <script src="icones.js"></script>
   <script src="engine.js"></script>
   <script src="table3d.js"></script>

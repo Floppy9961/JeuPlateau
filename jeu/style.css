@@ -147,6 +147,18 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   pointer-events: none; white-space: nowrap;
 }
 
+/* Aperçu de la carte d'un bâtiment survolé, à côté du pointeur. */
+#apercu-carte {
+  position: absolute; left: 0; top: 0; z-index: 3;
+  width: 200px;
+  pointer-events: none;
+  opacity: 0; transform: scale(.94); transform-origin: center;
+  transition: opacity .15s, transform .15s;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .6));
+}
+#apercu-carte.visible { opacity: 1; transform: none; }
+#apercu-carte img { display: block; width: 100%; border-radius: 10px; }
+
 /* Points de vue : petite colonne discrète à gauche du plateau. */
 #vues {
   position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
@@ -316,6 +328,16 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .hud .res-icone { width: 22px; height: 22px; }
 .carte.grande .res-icone { width: 28px; height: 28px; }
+.effet-icone { width: 40px; height: 40px; vertical-align: middle; }
+.carte.grande .effet-icone { width: 46px; height: 46px; }
+/* Images superposées, montrées tour à tour (5 × 1,4 s, comme sur le plateau) */
+.effet-defile { display: inline-block; position: relative; }
+.effet-defile img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; animation: defile 7s steps(1) infinite; }
+.effet-defile img:nth-child(2) { animation-delay: 1.4s; }
+.effet-defile img:nth-child(3) { animation-delay: 2.8s; }
+.effet-defile img:nth-child(4) { animation-delay: 4.2s; }
+.effet-defile img:nth-child(5) { animation-delay: 5.6s; }
+@keyframes defile { 0% { opacity: 1; } 20% { opacity: 0; } }
 .res-bois { background: #7b4f2a; }
 .res-argile { background: #c0602f; }
 .res-pierre { background: #7f858c; }
@@ -365,6 +387,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #debug[hidden] { display: none; }
 #debug h3 { margin: 0 0 2px; font-size: 12px; color: #ff8a7e; text-transform: uppercase; letter-spacing: .08em; }
 #debug button { font-size: 13px; padding: 5px 8px; }
+#debug h3 + h3, #debug button + h3 { margin-top: 6px; }
+.debug-ligne { display: flex; gap: 4px; }
+.debug-ligne button { flex: 1; padding: 5px 0; }
+.debug-ligne input { width: 0; flex: 1; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid #6b5a45; background: #1d1712; color: inherit; }
 #btn-debug { border-style: dashed; }
 
 /* ---------- Modale ---------- */
@@ -419,6 +445,41 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 #regles::backdrop { background: rgba(0, 0, 0, .6); }
 #regles h2 { color: var(--accent); margin-top: 0; }
+
+/* ---------- Bibliothèque ---------- */
+
+#bibliotheque {
+  width: min(1180px, 94vw); height: 88vh; max-width: none; max-height: none;
+  background: var(--panneau); color: var(--texte);
+  border: 1px solid var(--bord); border-radius: 14px;
+  padding: 0;
+}
+#bibliotheque[open] { display: flex; flex-direction: column; }
+#bibliotheque::backdrop { background: rgba(0, 0, 0, .7); }
+.biblio-entete {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 14px 20px; border-bottom: 1px solid var(--bord);
+}
+.biblio-entete h2 { margin: 0; color: var(--accent); font-size: 20px; }
+.biblio-onglets { display: flex; gap: 6px; }
+.biblio-onglets button[aria-selected="true"] { background: var(--accent); color: #2a1d10; border-color: var(--accent); }
+#biblio-compte { color: var(--texte-doux); font-size: 13px; margin-right: auto; }
+.biblio-fermer { font-size: 16px; padding: 4px 10px; }
+#biblio-grille {
+  flex: 1; overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px;
+  padding: 16px 20px 24px;
+}
+.biblio-carte { margin: 0; }
+.biblio-carte img {
+  display: block; width: 100%; aspect-ratio: 256 / 360;
+  border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, .45);
+  transition: transform .15s ease;
+}
+.biblio-carte img:hover { transform: translateY(-4px) scale(1.04); }
+@media (max-width: 600px) {
+  #biblio-grille { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; padding: 12px 16px; }
+}
 
 /* ---------- Animations ---------- */
 

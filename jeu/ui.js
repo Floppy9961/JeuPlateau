@@ -53,13 +53,29 @@
 
   const iconeGratuit = () => '<span class="gratuit">Gratuit</span>';
 
+  const TITRES_EFFET = {
+    pvParOr: (e) => `1 point de victoire par ${e.par} pièces`,
+    rejouer: () => 'Rejoue immédiatement',
+    decouverte: () => 'Choisis une découverte',
+    reductionCommerce: () => 'Chaque ressource achetée coûte 1 pièce de moins (minimum 1)',
+    adversairePerd: (e) => `L'adversaire perd ${e.n} pièces`,
+    bonusVente: (e) => `Chaque vente de carte rapporte ${e.n} pièce de plus`,
+  };
+
   function decrireEffet(e) {
     const coul = (l) => l.join('/');
+    // « Achats −1 » vaut pour toutes les ressources : une image par ressource, qui défilent.
+    if (e.type === 'reductionCommerce' && !e.res && Table3D.imageEffet({ ...e, res: 'bois' })) {
+      const images = RESSOURCES.map((r) => `<img src="${Table3D.imageEffet({ ...e, res: r })}" alt="">`).join('');
+      return `<span class="effet-icone effet-defile" title="${TITRES_EFFET[e.type](e)}">${images}</span>`;
+    }
+    const image = TITRES_EFFET[e.type] && Table3D.imageEffet(e);
+    if (image) return `<img class="effet-icone" src="${image}" alt="" title="${TITRES_EFFET[e.type](e)}">`;
     switch (e.type) {
       case 'commerce': return `Achat ${e.res.map(iconeRes).join('')} à 1`;
-      case 'orParCarte': return `${piece(e.n)} par carte ${coul(e.couleurs)}`;
+      case 'orParCarte': return `${piece(e.n)} par carte ${coul(e.couleurs)}${e.cible === 'max' ? ' (cité la plus fournie)' : ''}`;
       case 'orParEtape': return `${piece(e.n)} par étape de monument`;
-      case 'pvParCarte': return `${pv(e.n)} par carte ${coul(e.couleurs)}${{ moi: '', adv: ' adverse', deux: ' (2 cités)' }[e.cible]}`;
+      case 'pvParCarte': return `${pv(e.n)} par carte ${coul(e.couleurs)}${{ moi: '', adv: ' adverse', deux: ' (2 cités)', max: ' (cité la plus fournie)' }[e.cible]}`;
       case 'pvParEtape': return `${pv(e.n)} par étape de monument`;
       case 'pvParDecouverte': return `${pv(e.n)} par découverte`;
       case 'pvParOr': return `${pv(1)} par ${e.par} pièces`;
@@ -381,12 +397,16 @@
     return Jeu.jouer(r, k, 'vendre');
   }
 
-  function debug(action) {
+  function debug(action, montant) {
     const s = Jeu.etat();
     selection = null;
-    if (action === 'or') {
-      s.joueurs[s.courant].or += 10;
-      s.evenements.push({ type: 'or', joueur: s.courant, delta: 10 });
+    if (action === 'or' || action === 'fixerOr') {
+      const j = s.joueurs[s.courant];
+      const vise = action === 'or' ? j.or + montant : Math.floor(Number($('#debug-or').value) || 0);
+      const delta = Math.max(0, vise) - j.or;
+      if (!delta) return;
+      j.or += delta;
+      s.evenements.push({ type: 'or', joueur: s.courant, delta });
       render();
       return;
     }
@@ -413,9 +433,55 @@
     render();
   }
 
+  // ---------- Bibliothèque ----------
+
+  // Toutes les cartes, par Âge, dessinées comme sur le marché. Chaque modèle 3D est un rendu :
+  // on affiche d'abord la carte sans modèle, puis on la remplace dès que son modèle est prêt.
+  const BIBLIO = { I: AGE_I, II: AGE_II, III: AGE_III, G: GUILDES };
+  const imagesBiblio = new Map();
+  let ongletBiblio = 'I';
+  let rendusBiblio = 0;   // change à chaque onglet : un remplissage en cours s'arrête
+
+  async function afficherBiblio(age) {
+    ongletBiblio = age;
+    const tour = ++rendusBiblio;
+    document.querySelectorAll('.biblio-onglets button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.age === age)));
+    const cartes = BIBLIO[age];
+    $('#biblio-compte').textContent = `${cartes.length} cartes`;
+    const grille = $('#biblio-grille');
+    grille.innerHTML = '';
+    grille.scrollTop = 0;
+    const imgs = cartes.map((c) => {
+      const fig = document.createElement('figure');
+      fig.className = 'biblio-carte';
+      const img = new Image();
+      img.alt = c.name;
+      img.src = imagesBiblio.get(c.id) || Table3D.imageCarte(c);
+      fig.append(img);
+      grille.append(fig);
+      return img;
+    });
+    for (let i = 0; i < cartes.length; i++) {
+      const c = cartes[i];
+      if (!imagesBiblio.has(c.id)) {
+        imagesBiblio.set(c.id, await Table3D.imageCarteComplete(c));
+        await new Promise((r) => setTimeout(r, 0));   // laisse la page respirer entre deux rendus
+      }
+      if (tour !== rendusBiblio) return;
+      imgs[i].src = imagesBiblio.get(c.id);
+    }
+  }
+
+  $('#btn-bibliotheque').addEventListener('click', () => {
+    $('#bibliotheque').showModal();
+    afficherBiblio(ongletBiblio);
+  });
+  document.querySelectorAll('.biblio-onglets button').forEach((b) => b.addEventListener('click', () => afficherBiblio(b.dataset.age)));
+
   $('#btn-regles').addEventListener('click', () => $('#regles').showModal());
   $('#btn-debug').addEventListener('click', () => { $('#debug').hidden = !$('#debug').hidden; });
-  document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug)));
+  document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n))));
+  $('#debug-or').addEventListener('keydown', (e) => { if (e.key === 'Enter') debug('fixerOr'); });
   $('#btn-journal').addEventListener('click', () => document.body.classList.toggle('journal-ouvert'));
   $('#btn-nouvelle').addEventListener('click', () => {
     if (confirm('Abandonner la partie en cours ?')) nouvelle();

@@ -191,7 +191,10 @@ const Jeu = (() => {
     gagnerOr(ji, g.or);
     j.boucliersAge += g.points.bataille;
     g.effets.forEach((e) => {
-      if (e.type === 'orParCarte') gagnerOr(ji, e.n * compterCouleurs(j, e.couleurs));
+      if (e.type === 'orParCarte') {
+        const cites = e.cible === 'max' ? s.joueurs : [j];
+        gagnerOr(ji, e.n * Math.max(...cites.map((x) => compterCouleurs(x, e.couleurs))));
+      }
       if (e.type === 'orParEtape') gagnerOr(ji, e.n * etapesConstruites(j));
     });
     if (g.science && compterSymbole(j, g.science) % 2 === 0) {
@@ -338,12 +341,13 @@ const Jeu = (() => {
   function pvEffet(e, j, adv) {
     switch (e.type) {
       case 'pvParCarte': {
+        if (e.cible === 'max') return e.n * Math.max(compterCouleurs(j, e.couleurs), compterCouleurs(adv, e.couleurs));
         const cibles = e.cible === 'adv' ? [adv] : e.cible === 'deux' ? [j, adv] : [j];
         return e.n * cibles.reduce((n, x) => n + compterCouleurs(x, e.couleurs), 0);
       }
-      case 'pvParEtape': return e.n * etapesConstruites(j);
+      case 'pvParEtape': return e.n * (e.cible === 'max' ? Math.max(etapesConstruites(j), etapesConstruites(adv)) : etapesConstruites(j));
       case 'pvParDecouverte': return e.n * j.decouvertes.length;
-      case 'pvParOr': return Math.floor(j.or / e.par);
+      case 'pvParOr': return Math.floor((e.cible === 'max' ? Math.max(j.or, adv.or) : j.or) / e.par);
       default: return 0;
     }
   }

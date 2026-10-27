@@ -566,13 +566,59 @@ const Icones = (() => {
     return g;
   }
 
+  // ---------- Effets ----------
+
+  // Rejouer : deux flèches courbes qui se poursuivent en cercle
+  function rejouer() {
+    const g = new THREE.Group();
+    const bleu = mat(0x3a8fd0, { roughness: 0.45, emissive: 0x0a2a4a, emissiveIntensity: 0.3 });
+    const R = 0.3;
+    const cy = 0.46;
+    const arc = Math.PI * 0.72;
+    [0.18, Math.PI + 0.18].forEach((a0) => {
+      const corps = mesh(new THREE.TorusGeometry(R, 0.055, 6, 18, arc), bleu, 0, cy, 0);
+      corps.rotation.z = a0;
+      g.add(corps);
+      // Pointe dans le sens de rotation, au bout de l'arc
+      const a = a0 + arc;
+      const pointe = mesh(new THREE.ConeGeometry(0.13, 0.22, 4), bleu, Math.cos(a) * R, cy + Math.sin(a) * R, 0);
+      pointe.rotation.z = a;
+      pointe.scale.z = 0.5;
+      g.add(pointe);
+    });
+    return g;
+  }
+
+  // Découverte : loupe à cerclage d'or et manche de bois
+  function loupe() {
+    const g = new THREE.Group();
+    const cx = -0.09;
+    const cy = 0.56;
+    const R = 0.24;
+    g.add(mesh(new THREE.TorusGeometry(R, 0.045, 6, 20), metalOr(), cx, cy, 0));
+    const vitre = mat(0xbfe6f5, { transparent: true, opacity: 0.55, roughness: 0.1, emissive: 0x1a4a5a, emissiveIntensity: 0.2 });
+    const lentille = mesh(new THREE.CylinderGeometry(R, R, 0.03, 20), vitre, cx, cy, 0);
+    lentille.rotation.x = Math.PI / 2;
+    g.add(lentille);
+    const reflet = mesh(new THREE.BoxGeometry(0.05, 0.16, 0.01), mat(0xffffff, { transparent: true, opacity: 0.7 }), cx - 0.09, cy + 0.06, 0.03);
+    reflet.rotation.z = -0.6;
+    g.add(reflet);
+    // Manche en diagonale vers le bas à droite, avec sa virole
+    const dir = [Math.SQRT1_2, -Math.SQRT1_2];
+    const placer = (m, d) => { m.position.set(cx + dir[0] * d, cy + dir[1] * d, 0); m.rotation.z = Math.PI / 4; g.add(m); };
+    placer(mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.08, 8), metalOr()), R + 0.08);
+    placer(mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.36, 8), mat(0x6b4423)), R + 0.3);
+    return g;
+  }
+
   const CONSTRUCTEURS = {
     or, bois, argile, pierre, verre, papyrus, pv, guerre,
     sci_astre, sci_fiole, sci_engrenage, sci_compas, sci_parchemin, sci_balance,
+    rejouer, loupe,
   };
   // rotation de départ ; -0.4 par défaut
   const ORIENTATION = {
-    papyrus: -0.2, pv: -0.15, guerre: -0.25,
+    papyrus: -0.2, pv: -0.15, guerre: -0.25, rejouer: -0.15, loupe: -0.2,
     sci_astre: -0.2, sci_fiole: -0.3, sci_engrenage: -0.3, sci_compas: -0.25, sci_parchemin: -0.15, sci_balance: -0.2,
   };
 

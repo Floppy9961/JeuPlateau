@@ -6,6 +6,13 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "8123", "--directory", "jeu"],
       "port": 8123
+    },
+    {
+      "name": "jeu-bis",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8131", "--directory", "jeu"],
+      "port": 8131,
+      "autoPort": false
     }
   ]
 }
