@@ -825,6 +825,53 @@ const Modeles = (() => {
       });
     },
 
+    // Âge I — berge argileuse : rivière, rive d'argile entaillée, ponton, moule à briques et panier de glaise.
+    'Berge argileuse'(scene, y) {
+      const alea = hasard(653);
+      const ARGILE = { claire: 0xc8693a, humide: 0xa4502b };
+      // Rivière à l'arrière, rive d'argile humide en bordure
+      scene.add(mesh(new THREE.BoxGeometry(1.9, 0.03, 0.5), EAU(), 0, y + 0.015, -0.62));
+      scene.add(mesh(new THREE.BoxGeometry(1.7, 0.05, 0.28), mat(ARGILE.humide), 0, y + 0.025, -0.24));
+      [[-0.7, -0.25, 0.2], [-0.2, -0.3, 0.16], [0.3, -0.22, 0.18]].forEach(([x, z, r]) => {
+        const t = rocher(r, ARGILE.claire, alea, 0.5);
+        t.position.set(x, y + r * 0.3, z);
+        scene.add(t);
+      });
+
+      // Ponton de planches qui avance sur l'eau
+      const ponton = new THREE.Group();
+      for (let i = 0; i < 5; i++) ponton.add(mesh(new THREE.BoxGeometry(0.3, 0.025, 0.09), mat(i % 2 ? BOIS.manche : 0x9a6838), 0, 0.1, -i * 0.1));
+      [[-0.13, -0.05], [0.13, -0.05], [-0.13, -0.38], [0.13, -0.38]].forEach(([x, z]) =>
+        ponton.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.16, 5), mat(BOIS.ecorce), x, 0.05, z)));
+      place(scene, ponton, 0.72, y, -0.3, 0.15);
+
+      // Moule à briques en bois rempli de glaise
+      const moule = new THREE.Group();
+      [-1, 1].forEach((s) => moule.add(mesh(new THREE.BoxGeometry(0.42, 0.06, 0.02), mat(BOIS.manche), 0, 0.03, s * 0.07)));
+      for (let i = 0; i < 4; i++) moule.add(mesh(new THREE.BoxGeometry(0.02, 0.06, 0.16), mat(BOIS.manche), -0.2 + i * 0.133, 0.03, 0));
+      for (let i = 0; i < 3; i++) moule.add(mesh(new THREE.BoxGeometry(0.11, 0.045, 0.12), mat(ARGILE.humide), -0.133 + i * 0.133, 0.0225, 0));
+      place(scene, moule, -0.35, y, 0.3, 0.2);
+
+      // Briques démoulées qui sèchent au soleil
+      for (let i = 0; i < 4; i++) scene.add(mesh(new THREE.BoxGeometry(0.15, 0.06, 0.09), mat(i % 2 ? 0xd27a4b : ARGILE.claire), 0.05 + i * 0.18, y + 0.03, 0.4));
+
+      // Panier de glaise
+      const panier = new THREE.Group();
+      panier.add(mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.15, 8), mat(CHAUME), 0, 0.075, 0));
+      panier.add(mesh(new THREE.SphereGeometry(0.11, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), mat(ARGILE.humide), 0, 0.14, 0));
+      place(scene, panier, -0.78, y, 0.25);
+
+      // Ouvrier qui puise la glaise, pelle à la main
+      place(scene, personnage(0x8a5228), 0.15, y, 0.05);
+      const p = pelle();
+      p.position.set(0.27, y + 0.12, 0.05);
+      p.rotation.set(0.1, 0, -0.4);
+      scene.add(p);
+
+      // Roseaux le long de l'eau
+      [[-0.9, -0.38], [-0.45, -0.42], [0.25, -0.42]].forEach(([x, z]) => place(scene, touffe(alea), x, y, z));
+    },
+
     // Âge I — affleurement rocheux entamé : blocs taillés, pioche, éclats de pierre.
     'Taille de roc'(scene, y) {
       const alea = hasard(23);
@@ -1855,6 +1902,49 @@ const Modeles = (() => {
       place(scene, personnage(0x6a6a7a), 0.25, y, -0.45);
     },
 
+    // Âge II — place d'armes : cour pavée, soldats en rang, mannequin d'entraînement, râtelier de lances, corps de garde.
+    "Place d'armes"(scene, y) {
+      const alea = hasard(659);
+      paves(scene, y, 0.95, alea, 0xb8ae9a);
+      place(scene, maison(0.75, 0.38, 0.36, { mur: PIERRE_CLAIRE, couleurToit: 0x8a3a2a, hToit: 0.22, fenetres: 2 }), -0.3, y, -0.6);
+      place(scene, drapeau(0xc23a30, 0.85), 0.35, y, -0.6);
+
+      // Deux rangs de soldats à l'exercice, l'officier face à eux
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) place(scene, soldat(0xc23a30), -0.45 + c * 0.17, y, -0.08 + r * 0.2);
+      place(scene, personnage(0xe8b53c), -0.28, y, 0.5);
+
+      // Mannequin de paille sur poteau, bouclier accroché
+      const mannequin = new THREE.Group();
+      mannequin.add(mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.42, 5), mat(BOIS.ecorce), 0, 0.21, 0));
+      mannequin.add(mesh(new THREE.BoxGeometry(0.3, 0.03, 0.03), mat(BOIS.manche), 0, 0.32, 0));
+      mannequin.add(mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.16, 7), mat(0xd9b65a), 0, 0.3, 0));
+      mannequin.add(mesh(new THREE.SphereGeometry(0.05, 7, 5), mat(0xd9b65a), 0, 0.44, 0));
+      const b = bouclier(0xc23a30, 0.09);
+      b.position.set(0, 0.3, 0.07);
+      mannequin.add(b);
+      place(scene, mannequin, 0.45, y, 0.25, -0.4);
+
+      // Râtelier de lances
+      const rat = new THREE.Group();
+      [-0.18, 0.18].forEach((x) => rat.add(mesh(new THREE.BoxGeometry(0.04, 0.36, 0.04), mat(BOIS.ecorce), x, 0.18, 0)));
+      rat.add(mesh(new THREE.BoxGeometry(0.42, 0.035, 0.05), mat(BOIS.manche), 0, 0.3, 0));
+      for (let i = 0; i < 3; i++) {
+        const l = lance(0.7);
+        l.position.set(-0.1 + i * 0.1, 0, -0.04);
+        l.rotation.x = 0.15;
+        rat.add(l);
+      }
+      place(scene, rat, 0.6, y, -0.25, -0.5);
+
+      // Boucliers adossés au mur
+      [[-0.75, 0.3], [-0.68, 0.45]].forEach(([x, z], i) => {
+        const bo = bouclier(i ? 0xe8b53c : 0xc23a30, 0.12);
+        bo.position.set(x, y + 0.12, z);
+        bo.rotation.set(-0.3, 0.6, 0);
+        scene.add(bo);
+      });
+    },
+
     // Âge II — grand observatoire : tour de pierre coiffée d'un dôme fendu, grande lunette, sphère armillaire.
     'Grand observatoire'(scene, y) {
       const alea = hasard(263);
@@ -2430,6 +2520,67 @@ const Modeles = (() => {
       place(scene, soldat(0xc23a30), -0.18, y, 0.55);
     },
 
+    // Âge III — cirque : piste allongée, spina centrale à obélisque, chars lancés au galop, gradins et loge dorée.
+    'Cirque'(scene, y) {
+      const alea = hasard(661);
+      const c = new THREE.Group();
+      const piste = mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.03, 24), mat(0xe2c38a), 0, 0.015, 0);
+      piste.scale.set(1.7, 1, 0.75);
+      c.add(piste);
+
+      // Spina : muret de marbre, bornes dorées aux deux bouts, obélisque au milieu
+      c.add(mesh(new THREE.BoxGeometry(0.9, 0.06, 0.08), mat(MARBRE), 0, 0.06, 0));
+      [-1, 1].forEach((s) => c.add(mesh(new THREE.ConeGeometry(0.045, 0.16, 6), ORD(), s * 0.47, 0.11, 0)));
+      const o = obelisque(0.35);
+      o.position.y = 0.03;
+      c.add(o);
+
+      // Gradins en long à l'arrière, spectateurs, loge d'honneur au centre
+      for (let i = 0; i < 3; i++) {
+        const h = 0.1 + i * 0.1;
+        c.add(mesh(new THREE.BoxGeometry(1.55 - i * 0.04, h, 0.1), mat(i % 2 ? 0xd9d0be : PIERRE), 0, h / 2, -0.44 - i * 0.1));
+        for (let k = 0; k < 6; k++) {
+          const x = -0.65 + k * 0.26 + i * 0.05;
+          if ((i + k) % 2 || (i === 2 && Math.abs(x) < 0.25)) continue;
+          const p = personnage([0xc23a30, 0x2f74c4, 0xf2e6c4, 0x6fa651][(i + k + Math.floor(alea() * 4)) % 4]);
+          p.scale.setScalar(0.6);
+          p.position.set(x, h, -0.44 - i * 0.1);
+          c.add(p);
+        }
+      }
+      const loge = portique(3, 0.2, 0.12, 0.14);
+      loge.position.set(0, 0.3, -0.64);
+      c.add(loge);
+
+      // Chars : caisse peinte, roues, aurige, deux chevaux au galop vers +x
+      const char = (couleur) => {
+        const q = new THREE.Group();
+        q.add(mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), mat(couleur), 0, 0.14, 0));
+        q.add(mesh(new THREE.BoxGeometry(0.02, 0.1, 0.14), ORD(), 0.07, 0.14, 0));
+        [-1, 1].forEach((s) => {
+          const r = mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.02, 10), mat(0x4a3a2a), 0, 0.08, s * 0.09);
+          r.rotation.x = Math.PI / 2;
+          q.add(r);
+        });
+        q.add(mesh(new THREE.BoxGeometry(0.16, 0.02, 0.02), mat(BOIS.ecorce), 0.15, 0.12, 0));
+        const aurige = personnage(couleur);
+        aurige.scale.setScalar(0.8);
+        aurige.position.y = 0.09;
+        q.add(aurige);
+        [-0.05, 0.05].forEach((z, i) => {
+          const ch = cheval(i ? 0xe8e0d0 : 0x3a2a1a);
+          ch.scale.setScalar(0.62);
+          ch.position.set(0.3, 0, z);
+          q.add(ch);
+        });
+        return q;
+      };
+      place(c, char(0xc23a30), -0.45, 0.03, 0.22);
+      place(c, char(0x2f74c4), 0.18, 0.03, 0.2);
+      place(scene, c, 0, y, 0.08);
+      [[-0.8, -0.3], [0.8, -0.3]].forEach(([x, z]) => place(scene, etendard(0xc23a30, 0.75), x, y, z));
+    },
+
     // Âge III — académie : édifice de marbre à dôme doré et portique, grand compas doré sur obélisque, élèves.
     'Académie'(scene, y) {
       const alea = hasard(431);
@@ -2718,6 +2869,54 @@ const Modeles = (() => {
       place(scene, personnage(0xe8b53c), -0.25, y, 0.5);
     },
 
+    // Âge III — chambre de commerce : hôtel de marbre au toit doré, grande balance, marchandises des cartes grises
+    // (fioles de verre, rouleaux de papyrus), amphores, coffre d'or et négociants.
+    'Chambre de commerce'(scene, y) {
+      const alea = hasard(673);
+      paves(scene, y, 0.95, alea, 0xe0d8c6);
+      const b = new THREE.Group();
+      b.add(batimentMarbre(0.9, 0.42, 0.4));
+      const t = toit(0.94, 0.44, 0.2, 0xe8b53c);
+      t.position.y = 0.44;
+      b.add(t);
+      b.add(mesh(new THREE.BoxGeometry(0.16, 0.24, 0.01), mat(OMBRE), 0, 0.12, 0.205));
+      const p = portique(4, 0.4, 0.2, 0.2);
+      p.position.z = 0.3;
+      b.add(p);
+      place(scene, b, 0, y, -0.5);
+
+      // Grande balance dorée sur socle de marbre
+      const sb = new THREE.Group();
+      sb.add(mesh(new THREE.BoxGeometry(0.2, 0.12, 0.2), mat(MARBRE_OMBRE), 0, 0.06, 0));
+      const bal = balance();
+      bal.scale.setScalar(1.8);
+      bal.position.y = 0.12;
+      sb.add(bal);
+      place(scene, sb, 0, y, 0.25);
+
+      // Caisse de fioles de verre
+      const verres = caisse(0.2);
+      [[-0.05, -0.04, 0x6fb0e0], [0.05, -0.04, 0x8fd08a], [0, 0.05, 0x6fb0e0]].forEach(([x, z, c]) => {
+        const f = fiole(c, 0.12);
+        f.position.set(x, 0.2, z);
+        verres.add(f);
+      });
+      place(scene, verres, -0.55, y, 0.15, 0.3);
+
+      // Pile de rouleaux de papyrus
+      const rouleaux = new THREE.Group();
+      [[0.035, 0], [0.035, 0.075], [0.1, 0.0375]].forEach(([yy, z]) => {
+        const r = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 8), mat(0xf0e2b8), 0, yy, z);
+        r.rotation.z = Math.PI / 2;
+        rouleaux.add(r);
+      });
+      place(scene, rouleaux, 0.55, y, 0.2, -0.4);
+
+      [[-0.72, -0.05], [-0.62, 0.42]].forEach(([x, z]) => place(scene, amphore(0x8c9098, 0.28), x, y, z));
+      place(scene, coffreOr(0.2), 0.6, y, 0.52, -0.5);
+      [[-0.25, 0.48, 0xe8b53c], [0.25, 0.52, 0x8c9098], [0.35, -0.02, 0x2f74c4]].forEach(([x, z, c]) => place(scene, personnage(c), x, y, z));
+    },
+
     // Âge III — sénat : curie de marbre à portique, grand perron, dôme doré, sénateurs en toge, étendards.
     'Sénat'(scene, y) {
       const alea = hasard(479);
@@ -2867,6 +3066,30 @@ const Modeles = (() => {
       [[-0.6, 0.35, 0xc23a30], [0.6, 0.35, 0x2f74c4]].forEach(([x, z, c]) => place(scene, etendard(c, 0.7), x, y, z));
       [[-0.2, 0.3, 0xc23a30], [0.05, 0.45, 0x2f74c4], [0.3, 0.3, 0x6fa651], [-0.05, 0.15, 0xe8a040]].forEach(([x, z, c]) => place(scene, personnage(c), x, y, z));
       place(scene, bassinJet(0.26), 0.3, y, 0.6);
+    },
+
+    // Âge III — obélisque : haute aiguille de marbre gravée d'or sur socle à degrés, ifs taillés, flambeaux, fidèles.
+    'Obélisque'(scene, y) {
+      const alea = hasard(677);
+      paves(scene, y, 0.95, alea, 0xe8e0d0);
+      const o = new THREE.Group();
+      // Socle à trois degrés (0,20 de haut)
+      [[0.6, 0.06], [0.46, 0.06], [0.34, 0.08]].reduce((h, [c, e], i) => {
+        o.add(mesh(new THREE.BoxGeometry(c, e, c), mat(i % 2 ? MARBRE : MARBRE_OMBRE), 0, h + e / 2, 0));
+        return h + e;
+      }, 0);
+      // Aiguille effilée et pyramidion doré
+      o.add(mesh(new THREE.CylinderGeometry(0.07, 0.12, 1.0, 4, 1, false, Math.PI / 4), mat(MARBRE), 0, 0.7, 0));
+      o.add(mesh(new THREE.ConeGeometry(0.08, 0.14, 4, 1, false, Math.PI / 4), ORD(), 0, 1.27, 0));
+      // Inscriptions dorées sur la face avant, de plus en plus étroites vers le haut
+      for (let i = 0; i < 5; i++) {
+        const f = 0.12 + i * 0.16;
+        o.add(mesh(new THREE.BoxGeometry(0.06 - f * 0.035, 0.035, 0.006), ORD(), 0, 0.2 + f, (0.12 - 0.05 * f) * Math.SQRT1_2 + 0.004));
+      }
+      place(scene, o, 0, y, -0.15);
+      [[-0.6, -0.45], [0.6, -0.45], [-0.7, 0.05], [0.7, 0.05]].forEach(([x, z]) => place(scene, ifTaille(0.35), x, y, z));
+      [[-0.3, 0.3], [0.3, 0.3]].forEach(([x, z]) => place(scene, flambeau(0.35), x, y, z));
+      [[-0.15, 0.55, 0x2f74c4], [0.12, 0.6, 0xf6f0e0], [0.45, 0.5, 0x2f74c4]].forEach(([x, z, c]) => place(scene, personnage(c), x, y, z));
     },
 
     // ---------- Guildes (rejoignent l'Âge III) ----------
@@ -3087,6 +3310,7 @@ const Modeles = (() => {
     'Université': 0x7cb35b, 'Grand marché': MARBRE_SOL, 'Chantier naval': 0x86a752, 'Trésorerie': MARBRE_SOL,
     'Arsenal marchand': 0xa89e8a, 'Sénat': MARBRE_SOL, 'Panthéon céleste': MARBRE_SOL, 'Palais': 0x7cb35b,
     'Mausolée': 0xc9bd9e, 'Hôtel des cités': MARBRE_SOL,
+    'Berge argileuse': 0x86a752, "Place d'armes": 0xb3a585, 'Cirque': 0xc9b98e, 'Chambre de commerce': MARBRE_SOL, 'Obélisque': MARBRE_SOL,
     'Guilde des bâtisseurs': 0xb3a585, 'Guilde des marchands': PLACE, 'Guilde des stratèges': 0x8fa266,
     'Guilde des savants': 0x7cb35b, 'Guilde des artisans': PLACE, 'Guilde des banquiers': MARBRE_SOL, 'Guilde des magistrats': MARBRE_SOL,
   };

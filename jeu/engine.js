@@ -1,11 +1,14 @@
 // Moteur du jeu : état, règles et actions. Aucun accès au DOM ici.
 const Jeu = (() => {
-  const OR_DEPART = 6;
+  const OR_DEPART = 7;
   const CARTES_PAR_AGE = 18;          // 3 allées de 6 cartes
   const SEUIL_CAPITALE = 9;           // le pion atteint la capitale adverse : victoire militaire
   const PILLAGES = [{ seuil: 3, perte: 2 }, { seuil: 6, perte: 5 }];
   const DECOUVERTES_VICTOIRE = 3;     // 3 découvertes : victoire du Savoir
-  const ORDRE_DRAFT = [0, 1, 0, 1];
+  // Draft en 2 manches de 4 monuments : J1 en prend 1, J2 en prend 2, J1 reçoit le dernier ;
+  // puis 4 nouveaux monuments, dans l'ordre inverse.
+  const ORDRE_DRAFT = [0, 1, 1, 0, 1, 0, 0, 1];
+  const DRAFT_MANCHE = 4;
   // Cartes visibles (1) ou cachées (0) dans chaque allée, selon l'Âge.
   const FACES = { 1: [1, 1, 1, 1, 1, 1], 2: [1, 1, 0, 0, 1, 1], 3: [1, 0, 0, 0, 0, 1] };
 
@@ -38,7 +41,7 @@ const Jeu = (() => {
       decouvertesVisibles: pile.slice(0, 4),
       decouvertesPile: pile.slice(4),
       militaire: { pos: 0, pillages: {} },   // pos > 0 : le pion avance vers la capitale du joueur 2
-      draft: { offre: melanger(MONUMENTS).slice(0, 4), pos: 0 },
+      draft: { offre: [], pioche: melanger(MONUMENTS).slice(0, ORDRE_DRAFT.length), pos: 0 },
       decouvertesEnAttente: 0,
       rejouer: false,
       choisisseur: null,
@@ -48,7 +51,8 @@ const Jeu = (() => {
     };
     // Le marché de l'Âge I est posé dès le début, face cachée : il se révèle une fois les monuments choisis.
     distribuer(1, true);
-    log('Nouvelle partie : chaque joueur choisit 2 monuments.');
+    s.draft.offre = s.draft.pioche.splice(0, DRAFT_MANCHE);
+    log('Nouvelle partie : chaque joueur choisit 4 monuments.');
     return s;
   }
 
@@ -59,8 +63,14 @@ const Jeu = (() => {
     s.joueurs[ji].monuments.push({ def, construites: 0, cartes: [] });
     log(`${nom(ji)} choisit ${def.nom}.`);
     s.draft.pos++;
-    if (s.draft.pos >= ORDRE_DRAFT.length) demarrerAge(1, 0);
-    else s.courant = ORDRE_DRAFT[s.draft.pos];
+    if (s.draft.pos >= ORDRE_DRAFT.length) {
+      demarrerAge(1, 0);
+      return true;
+    }
+    // Le dernier monument d'une manche revient d'office au joueur suivant ; puis on en ressort 4.
+    if (s.draft.offre.length === 1) return choisirMonument(0);
+    if (!s.draft.offre.length) s.draft.offre = s.draft.pioche.splice(0, DRAFT_MANCHE);
+    s.courant = ORDRE_DRAFT[s.draft.pos];
     return true;
   }
 
@@ -140,11 +150,14 @@ const Jeu = (() => {
     const besoin = {};
     RESSOURCES.forEach((r) => { besoin[r] = Math.max(0, (cout[r] || 0) - fixe[r]); });
     const prix = Object.fromEntries(RESSOURCES.map((r) => [r, prixAchat(ji, r)]));
+    // On ne peut acheter à l'adversaire que ce qu'il produit lui-même.
+    const dispo = production(s.joueurs[1 - ji]).fixe;
 
     // Les productions « au choix » sont affectées de la façon la moins chère possible.
     let meilleur = { cout: Infinity, achats: {} };
     (function essayer(i) {
       if (i === choix.length) {
+        if (RESSOURCES.some((r) => besoin[r] > dispo[r])) return;
         let c = 0;
         const achats = {};
         RESSOURCES.forEach((r) => { if (besoin[r] > 0) { c += besoin[r] * prix[r]; achats[r] = besoin[r]; } });
@@ -158,6 +171,9 @@ const Jeu = (() => {
     })(0);
 
     const orBanque = cout.or || 0;
+    if (meilleur.cout === Infinity) {
+      return { possible: false, introuvable: true, gratuit: false, orBanque, commerce: 0, total: orBanque, achats: {} };
+    }
     const total = orBanque + meilleur.cout;
     return { possible: j.or >= total, gratuit: false, orBanque, commerce: meilleur.cout, total, achats: meilleur.achats };
   }
@@ -274,7 +290,7 @@ const Jeu = (() => {
       retirerCarte(r, k);
       m.cartes.push(carte);
       m.construites++;
-      log(`${nom(ji)} bâtit l'étape ${m.construites} de ${m.def.nom}.`);
+      log(`${nom(ji)} bâtit ${m.def.nom}.`);
       appliquerGainImmediat(ji, et.gain);
       effetsActifs(j).filter((e) => e.type === 'orParNouvelleEtape').forEach((e) => gagnerOr(ji, e.n));
       evt({ type: 'etape', joueur: ji, monument: mi });
@@ -379,7 +395,11 @@ const Jeu = (() => {
     j.cartes.forEach((c) => {
       r.batiments += c.gain.points.victoire;
       if (c.categorie === 'bleu') r.bleus += c.gain.points.victoire;
-      if (c.categorie === 'violet') c.gain.effets.forEach((e) => { r.guildes += pvEffet(e, j, adv); });
+      // PV de fin de partie selon les effets (guildes, Chambre de commerce…).
+      c.gain.effets.forEach((e) => {
+        if (c.categorie === 'violet') r.guildes += pvEffet(e, j, adv);
+        else r.batiments += pvEffet(e, j, adv);
+      });
     });
     j.decouvertes.forEach((d) => {
       r.decouvertes += d.pv;

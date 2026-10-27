@@ -47,7 +47,8 @@ function carte(age, categorie, name, cout, g = {}, liens = []) {
 
 const AGE_I = [
   carte('I', 'marron', 'Bûcheronnage', {}, { res: { bois: 1 } }),
-  carte('I', 'marron', 'Glaisière', { argile: 1 }, {}),
+  carte('I', 'marron', 'Glaisière', {}, { res: { argile: 1 } }),
+  carte('I', 'marron', 'Berge argileuse', { or: 1 }, { res: { argile: 1 } }),
   carte('I', 'marron', 'Taille de roc', {}, { res: { pierre: 1 } }),
   carte('I', 'marron', 'Sentier forestier', { or: 1 }, { res: { bois: 1 } }),
   carte('I', 'marron', 'Éboulis', { or: 1 }, { res: { pierre: 1 } }),
@@ -80,6 +81,7 @@ const AGE_II = [
   carte('II', 'rouge', 'Caserne fortifiée', { or: 3 }, { bat: 1 }),
   carte('II', 'rouge', 'Cavaliers', { pierre: 2 }, { bat: 2 }),
   carte('II', 'rouge', 'Catapultes', { pierre: 1, bois: 1, papyrus: 1 }, { bat: 2 }, ['Machines de siège']),
+  carte('II', 'rouge', "Place d'armes", { argile: 2, verre: 1 }, { bat: 2 }, ['Cirque']),
   carte('II', 'vert', 'Grand observatoire', { verre: 2, bois: 1 }, { pv: 1, sci: 'astre' }),
   carte('II', 'vert', 'Hospice', { argile: 2, pierre: 1 }, { pv: 2, sci: 'astre' }),
   carte('II', 'vert', 'Fonderie savante', { bois: 1, papyrus: 2 }, { pv: 1, sci: 'engrenage' }),
@@ -100,6 +102,7 @@ const AGE_III = [
   carte('III', 'rouge', 'Citadelle', { argile: 3, bois: 2 }, { bat: 3 }),
   carte('III', 'rouge', 'Légion', { or: 8 }, { bat: 3 }),
   carte('III', 'rouge', 'Remparts', { pierre: 2, argile: 1, papyrus: 1 }, { bat: 2 }),
+  carte('III', 'rouge', 'Cirque', { argile: 2, pierre: 2 }, { bat: 2 }),
   carte('III', 'vert', 'Académie', { pierre: 1, bois: 1, verre: 2 }, { pv: 3, sci: 'balance' }),
   carte('III', 'vert', 'Archives royales', { papyrus: 2, pierre: 1 }, { pv: 2, sci: 'compas' }),
   carte('III', 'vert', 'Cour des sages', { bois: 2, verre: 1, papyrus: 1 }, { pv: 3, sci: 'balance' }),
@@ -108,16 +111,18 @@ const AGE_III = [
   carte('III', 'jaune', 'Chantier naval', { bois: 1, verre: 1, papyrus: 1 }, { pv: 3, effets: [{ type: 'orParCarte', couleurs: ['marron'], n: 2 }] }),
   carte('III', 'jaune', 'Trésorerie', { bois: 1, argile: 1, pierre: 1 }, { pv: 3, effets: [{ type: 'orParEtape', n: 2 }] }),
   carte('III', 'jaune', 'Arsenal marchand', { pierre: 2, verre: 1 }, { pv: 3, effets: [{ type: 'orParCarte', couleurs: ['rouge'], n: 1 }] }),
-  carte('III', 'bleu', 'Sénat', {}, { res: { argile: 2, pierre: 1, papyrus: 1 }, pv: 6 }),
+  carte('III', 'jaune', 'Chambre de commerce', { papyrus: 2 }, { effets: [{ type: 'orParCarte', couleurs: ['gris'], n: 3 }, { type: 'pvParCarte', couleurs: ['gris'], n: 3, cible: 'moi' }] }),
+  carte('III', 'bleu', 'Sénat', { argile: 2, pierre: 1, papyrus: 1 }, { pv: 6 }),
   carte('III', 'bleu', 'Panthéon céleste', { argile: 1, bois: 1, papyrus: 2 }, { pv: 6 }),
   carte('III', 'bleu', 'Palais', { argile: 1, pierre: 1, bois: 1, verre: 2 }, { pv: 7 }),
   carte('III', 'bleu', 'Mausolée', { argile: 2, bois: 2 }, { pv: 6 }),
   carte('III', 'bleu', 'Hôtel des cités', { pierre: 3, bois: 2 }, { pv: 7 }),
+  carte('III', 'bleu', 'Obélisque', { pierre: 2, verre: 1 }, { pv: 5 }),
 ];
 
 // 3 guildes tirées au hasard rejoignent l'Âge III.
 const GUILDES = [
-  carte('III', 'violet', 'Guilde des bâtisseurs', { pierre: 2, argile: 1, bois: 1, verre: 1 }, { effets: [{ type: 'pvParEtape', n: 2, cible: 'max' }] }),
+  carte('III', 'violet', 'Guilde des bâtisseurs', { pierre: 2, argile: 1, bois: 1, verre: 1 }, { effets: [{ type: 'pvParEtape', n: 3, cible: 'max' }] }),
   carte('III', 'violet', 'Guilde des marchands', { argile: 1, bois: 1, papyrus: 1, verre: 1 }, { effets: [{ type: 'orParCarte', couleurs: ['jaune'], n: 1, cible: 'max' }, { type: 'pvParCarte', couleurs: ['jaune'], n: 1, cible: 'max' }] }),
   carte('III', 'violet', 'Guilde des stratèges', { pierre: 2, argile: 1, papyrus: 1 }, { effets: [{ type: 'orParCarte', couleurs: ['rouge'], n: 1, cible: 'max' }, { type: 'pvParCarte', couleurs: ['rouge'], n: 1, cible: 'max' }] }),
   carte('III', 'violet', 'Guilde des savants', { argile: 2, bois: 2 }, { effets: [{ type: 'orParCarte', couleurs: ['vert'], n: 1, cible: 'max' }, { type: 'pvParCarte', couleurs: ['vert'], n: 1, cible: 'max' }] }),
@@ -126,51 +131,36 @@ const GUILDES = [
   carte('III', 'violet', 'Guilde des magistrats', { bois: 2, argile: 1, papyrus: 1 }, { effets: [{ type: 'orParCarte', couleurs: ['bleu'], n: 1, cible: 'max' }, { type: 'pvParCarte', couleurs: ['bleu'], n: 1, cible: 'max' }] }),
 ];
 
-// Monuments : 3 étapes à construire dans l'ordre, chacune en glissant une carte du marché dessous.
+// Monuments : chacun se bâtit en une seule étape, en glissant une carte du marché dessous.
+// (Le tableau etapes est gardé pour le moteur et l'affichage : il n'a qu'une entrée.)
 function etape(cout, g = {}) {
   return { cout, gain: { or: g.or || 0, pv: g.pv || 0, bat: g.bat || 0, effets: g.effets || [] } };
 }
 
 const MONUMENTS = [
   { id: 'm1', nom: 'Phare des marées', modele3d: null, etapes: [
-    etape({ pierre: 1, bois: 1 }, { or: 3 }),
-    etape({ verre: 1, pierre: 2 }, { pv: 3 }),
-    etape({ papyrus: 1, pierre: 2, verre: 1 }, { pv: 5, effets: [{ type: 'rejouer' }] }),
+    etape({ pierre: 1, bois: 1, verre: 1 }, { or: 4, effets: [{ type: 'rejouer' }] }),
   ] },
   { id: 'm2', nom: 'Forteresse du col', modele3d: null, etapes: [
-    etape({ pierre: 2 }, { bat: 1 }),
-    etape({ argile: 2, bois: 1 }, { bat: 2 }),
-    etape({ pierre: 3, verre: 1 }, { bat: 2, pv: 3 }),
+    etape({ pierre: 2, argile: 1, verre: 1 }, { bat: 2, pv: 3 }),
   ] },
   { id: 'm3', nom: 'Grande bibliothèque', modele3d: null, etapes: [
-    etape({ papyrus: 1, bois: 1 }, { pv: 2 }),
-    etape({ papyrus: 2, verre: 1 }, { effets: [{ type: 'decouverte' }] }),
-    etape({ papyrus: 2, pierre: 1, verre: 1 }, { pv: 6 }),
+    etape({ papyrus: 2, bois: 1, verre: 1 }, { pv: 2, effets: [{ type: 'decouverte' }] }),
   ] },
   { id: 'm4', nom: 'Jardins flottants', modele3d: null, etapes: [
-    etape({ argile: 1, bois: 1 }, { pv: 2, or: 2 }),
-    etape({ argile: 2, verre: 1 }, { pv: 4 }),
-    etape({ argile: 2, bois: 2, papyrus: 1 }, { pv: 7 }),
+    etape({ argile: 2, bois: 1, papyrus: 1 }, { pv: 6 }),
   ] },
   { id: 'm5', nom: 'Colosse de bronze', modele3d: null, etapes: [
-    etape({ argile: 2 }, { bat: 1, pv: 1 }),
-    etape({ pierre: 1, argile: 2 }, { or: 3, pv: 2 }),
-    etape({ argile: 3, verre: 1 }, { bat: 1, pv: 5 }),
+    etape({ argile: 3, verre: 1 }, { bat: 1, or: 3, pv: 3 }),
   ] },
   { id: 'm6', nom: 'Bazar éternel', modele3d: null, etapes: [
-    etape({ bois: 1, verre: 1 }, { or: 5 }),
-    etape({ papyrus: 1, argile: 1, bois: 1 }, { effets: [{ type: 'reductionCommerce' }] }),
-    etape({ verre: 2, papyrus: 1, pierre: 1 }, { pv: 5 }),
+    etape({ bois: 1, verre: 1, papyrus: 1 }, { or: 4, effets: [{ type: 'reductionCommerce' }] }),
   ] },
   { id: 'm7', nom: 'Nécropole', modele3d: null, etapes: [
-    etape({ pierre: 2 }, { pv: 1, effets: [{ type: 'adversairePerd', n: 3 }] }),
-    etape({ pierre: 1, argile: 1, papyrus: 1 }, { pv: 3 }),
-    etape({ pierre: 3, argile: 1 }, { pv: 7 }),
+    etape({ pierre: 2, argile: 1, papyrus: 1 }, { pv: 4, effets: [{ type: 'adversairePerd', n: 3 }] }),
   ] },
   { id: 'm8', nom: 'Tour astronomique', modele3d: null, etapes: [
-    etape({ verre: 1, pierre: 1 }, { pv: 1, effets: [{ type: 'rejouer' }] }),
-    etape({ verre: 2, bois: 1 }, { effets: [{ type: 'decouverte' }] }),
-    etape({ verre: 1, papyrus: 2, bois: 1 }, { pv: 5 }),
+    etape({ verre: 2, pierre: 1, papyrus: 1 }, { pv: 3, effets: [{ type: 'rejouer' }] }),
   ] },
 ];
 
@@ -190,7 +180,7 @@ const DECOUVERTES = [
   decouverte('d5', 'Astronomie', '3 PV et tu rejoues immédiatement.', { pv: 3, effets: [{ type: 'rejouer' }] }),
   decouverte('d6', 'Routes', 'Chaque ressource achetée coûte 1 pièce de moins (minimum 1).',
     { effets: [{ type: 'reductionCommerce' }] }),
-  decouverte('d7', 'Mécanique', 'Chaque nouvelle étape de monument rapporte 2 pièces.',
-    { effets: [{ type: 'orParNouvelleEtape', n: 2 }] }),
+  decouverte('d7', 'Mécanique', 'Chaque nouveau monument bâti rapporte 3 pièces.',
+    { effets: [{ type: 'orParNouvelleEtape', n: 3 }] }),
   decouverte('d8', 'Démocratie', '6 PV.', { pv: 6 }),
 ];

@@ -321,6 +321,10 @@
     return `${c.total} pièce(s)${detail}`;
   }
 
+  const libelleImpossible = (c) => c.introuvable
+    ? "Ressources introuvables chez l'adversaire"
+    : `Trop cher (${c.total} pièces)`;
+
   function modaleAction(s) {
     const { r, k } = selection;
     const carte = s.allees[r][k].carte;
@@ -329,7 +333,7 @@
     const cc = Jeu.calculerCout(ji, carte.cout, carte);
     const options = [
       `<button data-action="construire" ${cc.possible ? '' : 'disabled'}>
-        <b>Construire</b><span>${cc.possible ? libelleCout(cc) : `Trop cher (${cc.total} pièces)`}</span></button>`,
+        <b>Construire</b><span>${cc.possible ? libelleCout(cc) : libelleImpossible(cc)}</span></button>`,
       `<button data-action="vendre"><b>Vendre</b><span>+${Jeu.prixVente(ji)} pièces</span></button>`,
     ];
     j.monuments.forEach((m, mi) => {
@@ -338,7 +342,7 @@
       const c = Jeu.calculerCout(ji, e.cout);
       options.push(`<button data-action="monument" data-mi="${mi}" ${c.possible ? '' : 'disabled'}>
         <b>${m.def.nom} — étape ${m.construites + 1}</b>
-        <span>${c.possible ? libelleCout(c) : `Trop cher (${c.total} pièces)`} → ${gainImmHTML(e.gain)}</span></button>`);
+        <span>${c.possible ? libelleCout(c) : libelleImpossible(c)} → ${gainImmHTML(e.gain)}</span></button>`);
     });
     const m = ouvrirModale(`
       <div class="action">

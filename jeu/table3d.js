@@ -3693,7 +3693,7 @@ const Table3D = (() => {
     u.halo.visible = accessible;
     u.face.color.setHex(dansMarche && !accessible ? 0x8a8a8a : 0xffffff);
     if (accessible && cout) {
-      const texte = cout.gratuit ? '0' : String(cout.total);
+      const texte = cout.gratuit ? '0' : cout.introuvable ? '✕' : String(cout.total);
       u.badge.material.map = texBadge(texte, cout.possible);
       u.badge.material.needsUpdate = true;
       // Le cartouche GRATUIT est plus large que la pastille ronde : il déborde vers l'intérieur de la carte

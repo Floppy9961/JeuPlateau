@@ -1,0 +1,147 @@
+RÈGLES DU JEU
+=============
+
+MISE EN PLACE
+-------------
+- Jeu à 2 joueurs. Chacun commence avec 7 pièces.
+- Choix des monuments : 4 monuments sont tirés au hasard. Les joueurs en
+  prennent un chacun leur tour (J1, J2, J1, J2), donc 2 monuments par joueur.
+- Le marché de l'Âge I est posé face cachée pendant ce choix, puis révélé.
+  Le joueur 1 commence l'Âge I.
+- On retourne 4 découvertes visibles. Les autres forment une pioche.
+
+
+LE MARCHÉ (À CHAQUE ÂGE)
+------------------------
+- Il y a 3 Âges. À chaque Âge, on pose 18 cartes en 3 allées de 6.
+- Cartes visibles selon l'Âge :
+    Âge I   : toutes face visible.
+    Âge II  : les 2 cartes de chaque bout visibles, les 2 du milieu cachées.
+    Âge III : seules les cartes des extrémités sont visibles.
+- On ne peut prendre qu'une carte au bout d'une allée (la première ou la
+  dernière). Une carte cachée qui arrive à un bout se retourne.
+- L'Âge III contient 3 guildes (violettes) tirées au hasard parmi 7.
+
+
+LE TOUR : PRENDRE UNE CARTE ET CHOISIR UNE ACTION
+-------------------------------------------------
+1. Construire la carte : on paie son coût et elle rejoint sa cité.
+2. Vendre la carte : on gagne 2 pièces, plus 1 par carte jaune possédée
+   (plus les bonus). La carte est défaussée.
+3. Bâtir une étape de monument : on glisse la carte sous un de ses
+   monuments et on paie le coût de l'étape suivante. Chaque monument a
+   3 étapes, à construire dans l'ordre. Le gain est immédiat.
+
+Ensuite, c'est au tour de l'adversaire, sauf si un effet « rejouer »
+s'applique.
+
+
+PAYER UN COÛT
+-------------
+- Ressources : bois, argile, pierre, verre, papyrus.
+- Ce que l'on produit soi-même est gratuit. La production compte sans
+  limite d'usage pour chaque achat.
+- Une production « au choix » (Caravane, Bazar, Irrigation) fournit une
+  seule ressource par achat. Le jeu l'attribue automatiquement de la façon
+  la moins chère.
+- Acheter à l'adversaire les ressources manquantes :
+    * Prix : 2 + la production de cette ressource dans ses cartes marron
+      et grises.
+    * Les pièces vont à l'adversaire.
+    * On ne peut acheter que ce que l'adversaire produit lui-même
+      (production fixe).
+    * Une carte de commerce (comptoirs, Port fluvial) fixe le prix à 1
+      pour la ressource concernée.
+    * Routes et le Bazar éternel (étape 2) réduisent le prix de 1, sans
+      descendre sous 1.
+- Les coûts en pièces se paient à la banque.
+- Chaînage : si une carte de sa cité indique le nom d'une autre carte,
+  cette autre carte se construit gratuitement. Par exemple, Archers permet
+  ensuite de construire Tour d'archers gratuitement.
+
+
+LES FAMILLES DE CARTES
+----------------------
+- Marron / grises : produisent des ressources.
+- Bleues : rapportent des points de victoire (PV).
+- Vertes : donnent des PV et un symbole scientifique.
+- Jaunes : rapportent de l'or, des réductions de commerce, des productions
+  au choix, ou de l'or par carte en Âge III. La Chambre de commerce
+  donne 3 pièces par carte grise, et 3 PV par carte grise en fin de partie.
+- Rouges : donnent des boucliers pour l'Âge en cours.
+- Violettes (guildes) : rapportent de l'or et des PV selon ce qui est le
+  plus grand des deux cités (« max »).
+
+
+SCIENCE ET DÉCOUVERTES
+----------------------
+- Chaque paire de symboles identiques (2e, 4e... du même symbole) donne une
+  découverte. On la choisit parmi les 4 visibles, puis on en retourne une
+  nouvelle depuis la pioche.
+- Les étapes 2 de la Grande bibliothèque et de la Tour astronomique donnent
+  aussi une découverte.
+
+Les 8 découvertes :
+  Irrigation      : produit 1 bois, argile ou pierre au choix.
+  Alphabet        : 1 PV par carte bleue en fin de partie.
+  Monnaie frappée : +6 pièces, et chaque vente rapporte 1 pièce de plus.
+  Bronze          : +2 boucliers pour l'Âge en cours.
+  Astronomie      : 3 PV, et on rejoue.
+  Routes          : chaque ressource achetée coûte 1 de moins (minimum 1).
+  Mécanique       : +2 pièces à chaque nouvelle étape de monument.
+  Démocratie      : 6 PV.
+
+
+LE MILITAIRE
+------------
+- Les boucliers se cumulent pendant l'Âge et repartent de zéro à chaque
+  nouvel Âge.
+- En fin d'Âge :
+    * On compare les boucliers des deux joueurs.
+    * Le pion avance de la différence vers la capitale du perdant.
+    * La piste va de -9 à +9.
+- Pillages (une seule fois chacun, de chaque côté) :
+    * Quand le pion atteint la case 3, le joueur menacé perd 2 pièces.
+    * Quand il atteint la case 6, il perd 5 pièces.
+
+
+CHANGEMENT D'ÂGE
+----------------
+Le joueur mené militairement choisit qui commence l'Âge suivant. En cas
+d'égalité sur la piste, c'est le dernier joueur à avoir joué qui choisit.
+
+
+LES MONUMENTS
+-------------
+Chaque monument a 3 étapes, avec des gains immédiats : or, PV, boucliers,
+rejouer, découverte, ou l'adversaire perd 3 pièces.
+
+  Phare des marées    : or, puis PV ; l'étape 3 fait rejouer.
+  Forteresse du col   : boucliers.
+  Grande bibliothèque : PV ; l'étape 2 donne une découverte.
+  Jardins flottants   : beaucoup de PV (2 / 4 / 7).
+  Colosse de bronze   : boucliers, or et PV.
+  Bazar éternel       : 5 pièces, puis réduction de commerce.
+  Nécropole           : l'adversaire perd 3 pièces, puis PV (1 / 3 / 7).
+  Tour astronomique   : rejouer, puis découverte.
+
+
+FIN DE PARTIE : 3 FAÇONS DE GAGNER
+----------------------------------
+1. Suprématie militaire : le pion atteint la case 9 (la capitale adverse)
+   en fin d'Âge. Victoire immédiate.
+2. Suprématie du Savoir : avoir 3 découvertes. Victoire immédiate.
+3. Décompte civil à la fin de l'Âge III. Le plus de PV gagne :
+    * Militaire : 2 / 5 / 10 PV si le pion est à 1+ / 3+ / 6+ cases chez
+      l'adversaire.
+    * Trésor : 1 PV par 3 pièces.
+    * PV des cartes, des étapes de monuments, des guildes et des
+      découvertes.
+    * En cas d'égalité, on départage avec les PV des cartes bleues. S'il y
+      a encore égalité, c'est une égalité parfaite.
+
+
+POINTS À VÉRIFIER
+-----------------
+- Le nombre total d'étapes de monument n'est pas limité : les 2 joueurs
+  peuvent construire les 6 étapes de leurs monuments.
