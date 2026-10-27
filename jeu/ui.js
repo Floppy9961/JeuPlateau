@@ -422,7 +422,44 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && selection) { selection = null; fermerModale(); }
+    // A / E (clavier AZERTY) : vue précédente / suivante.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest('input, textarea, select')) return;
+    const sens = { a: -1, e: 1 }[e.key.toLowerCase()];
+    if (sens) montrerVue(Table3D.vueSuivante(sens));
   });
+
+  // ---------- Points de vue ----------
+
+  function montrerVue(id) {
+    document.querySelectorAll('#vues button').forEach((b) => b.classList.toggle('active', b.dataset.vue === id));
+  }
+
+  function brancherVues() {
+    const barre = document.createElement('nav');
+    barre.id = 'vues';
+    barre.setAttribute('aria-label', 'Points de vue');
+    Table3D.VUES.forEach(({ id, nom }) => {
+      const b = document.createElement('button');
+      b.dataset.vue = id;
+      b.title = `${nom} (A / E pour passer d'une vue à l'autre)`;
+      b.innerHTML = ICONES_VUE[id];
+      b.addEventListener('click', () => montrerVue(Table3D.vue(id)));
+      barre.append(b);
+    });
+    $('#scene').append(barre);
+    montrerVue('globale');
+  }
+
+  // Pictogrammes du plateau vu de dessus : la zone mise en avant est pleine.
+  const plateau = (zone) => `<svg viewBox="0 0 20 24" aria-hidden="true">
+    <rect x="1.5" y="1.5" width="17" height="21" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    ${zone}</svg>`;
+  const ICONES_VUE = {
+    joueur: plateau('<rect x="4" y="16" width="12" height="4" rx="1" fill="currentColor"/>'),
+    centre: plateau('<rect x="5" y="9" width="10" height="6" rx="1" fill="currentColor"/>'),
+    adversaire: plateau('<rect x="4" y="4" width="12" height="4" rx="1" fill="currentColor"/>'),
+    globale: plateau('<rect x="4" y="4" width="12" height="16" rx="1" fill="currentColor" opacity=".55"/>'),
+  };
 
   // Les icônes de ressource sont prêtes avant de dessiner la moindre carte.
   Icones.charger().catch(() => {}).then(() => {
@@ -433,6 +470,7 @@
         renderModale(Jeu.etat());
       },
     });
+    brancherVues();
     nouvelle();
   });
 })();
