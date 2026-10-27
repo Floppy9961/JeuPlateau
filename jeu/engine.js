@@ -46,6 +46,8 @@ const Jeu = (() => {
       journal: [],
       evenements: [],
     };
+    // Le marché de l'Âge I est posé dès le début, face cachée : il se révèle une fois les monuments choisis.
+    distribuer(1, true);
     log('Nouvelle partie : chaque joueur choisit 2 monuments.');
     return s;
   }
@@ -62,12 +64,24 @@ const Jeu = (() => {
     return true;
   }
 
-  function demarrerAge(age, premier) {
-    s.age = age;
+  // cachees : toutes les cartes face cachée, en attendant le début de l'Âge (voir demarrerAge).
+  function distribuer(age, cachees = false) {
     let paquet = age === 1 ? AGE_I : age === 2 ? AGE_II : AGE_III.concat(melanger(GUILDES).slice(0, 3));
     paquet = melanger(paquet).slice(0, CARTES_PAR_AGE).map((c) => ({ ...c, uid: 'u' + (++uid) }));
     s.allees = [0, 1, 2].map((r) =>
-      paquet.slice(r * 6, r * 6 + 6).map((carte, k) => ({ carte, visible: !!FACES[age][k], slot: k })));
+      paquet.slice(r * 6, r * 6 + 6).map((carte, k) => ({ carte, visible: !cachees && !!FACES[age][k], slot: k })));
+    s.agePose = cachees ? age : null;
+  }
+
+  function demarrerAge(age, premier) {
+    s.age = age;
+    // Marché déjà posé face cachée : on retourne les cartes qui doivent être visibles.
+    if (s.agePose === age) {
+      s.allees.forEach((a) => a.forEach((e) => { e.visible = !!FACES[age][e.slot]; }));
+      s.agePose = null;
+    } else {
+      distribuer(age);
+    }
     s.joueurs.forEach((j) => { j.boucliersAge = 0; });
     s.courant = premier;
     s.phase = 'jeu';

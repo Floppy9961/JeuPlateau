@@ -2884,10 +2884,11 @@ const Table3D = (() => {
       const map = texTapis(t.l, t.p, t.couleur, 42 + i * 7);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(W, P), new THREE.MeshStandardMaterial({
         map, transparent: true, depthWrite: false, roughness: 0.95,
-        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+        // Décalage fixe seulement : un décalage proportionnel à la pente passerait devant les cartes en vue rasante.
+        polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2,
       }));
       m.rotation.x = -Math.PI / 2;
-      m.position.set(t.x, 0.001, t.z);
+      m.position.set(t.x, 0.002, t.z);
       m.receiveShadow = true;
       scene.add(m);
       // Le rouleau : un cylindre couché perpendiculairement au sens du déroulé.
@@ -3665,13 +3666,17 @@ const Table3D = (() => {
 
     // Marché
     let n = 0;
+    let revelees = 0;
     s.allees.forEach((allee, r) => allee.forEach((en, k) => {
       const c = en.carte;
       const e = obtenir(c.uid, () => entiteCarte(c, AGE_NUM[c.age]));
       const acc = s.phase === 'jeu' && Jeu.estAccessible(r, k);
       const nouvelle = !e.cible;
+      // Carte qui se retourne face visible : elle se soulève un peu en pivotant, les unes après les autres.
+      const revelee = !nouvelle && en.visible && e.cible.flip > 1;
       placer(e, V((en.slot - 2.5) * PAS_X, CARTE.e / 2, (r - 1) * PAS_Z), versLui, en.visible ? 0 : Math.PI,
-        !nouvelle ? {} : intro ? { chute: 11, delai: n++ * 70, duree: 900, arc: 0 } : { chute: 3.5, delai: n++ * 45, duree: 650, arc: 0 });
+        revelee ? { delai: revelees++ * 70, duree: 600, arc: 0.35 }
+          : !nouvelle ? {} : intro ? { chute: 11, delai: n++ * 70, duree: 900, arc: 0 } : { chute: 3.5, delai: n++ * 45, duree: 650, arc: 0 });
       e.marche = { r, k };
       majApparence(e, acc, acc ? Jeu.calculerCout(s.courant, c.cout, c) : null, true);
     }));
