@@ -365,10 +365,46 @@ const Modeles = (() => {
     return { scene, pivot };
   }
 
+  // ---------- Modèle provisoire ----------
+
+  // Pour les cartes pas encore modélisées : une stèle à la couleur de la catégorie, sur le même socle.
+  const COULEUR_CAT = {
+    marron: 0x7a4a26, gris: 0x7d8088, bleu: 0x2f6db5, vert: 0x2f8f4e, jaune: 0xc9971f, rouge: 0xb8372f, violet: 0x6e3fa0,
+  };
+
+  function stele(categorie) {
+    return (scene, y) => {
+      const couleur = COULEUR_CAT[categorie] || 0x9a8a70;
+      const pierre = mat(0xd8cdb6);
+      scene.add(mesh(hexa(0.42, 0.48, 0.12), pierre, 0, y + 0.06, 0));
+      scene.add(mesh(hexa(0.3, 0.36, 0.95), mat(couleur), 0, y + 0.595, 0));
+      scene.add(mesh(new THREE.ConeGeometry(0.36, 0.32, 6, 1, false, Math.PI / 6), mat(0xe3b341, { metalness: 0.3, roughness: 0.45 }), 0, y + 1.23, 0));
+    };
+  }
+
   // ---------- API ----------
+
+  // Rayon du plus grand socle (T3, marche du bas) : tous les modèles tiennent dans ce cercle.
+  const RAYON_MAX = 1.25 + 3 * 0.12 + 0.04;
 
   function aModele(carte) {
     return dispo() && !!CONSTRUCTEURS[carte.name];
+  }
+
+  // Modèle à poser dans la scène de la table : socle + décor, base à y = 0, face tournée vers +z.
+  // Les cartes sans modèle reçoivent une stèle provisoire de leur catégorie.
+  function objet(carte) {
+    const tier = TIER_AGE[carte.age] || 1;
+    const modele = CONSTRUCTEURS[carte.name];
+    const dessus = modele ? DESSUS[carte.name] || 0x7cb35b : 0x6b5a45;
+    const { groupe, y } = socle(tier, dessus);
+    const g = new THREE.Group();
+    g.add(groupe);
+    (modele || stele(carte.categorie))(g, y);
+    g.traverse((o) => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    return g;
   }
 
   // Image fixe (mise en cache) pour les cartes du marché.
@@ -402,5 +438,5 @@ const Modeles = (() => {
     requestAnimationFrame(tour);
   }
 
-  return { aModele, image, animer };
+  return { aModele, image, animer, objet, RAYON_MAX };
 })();

@@ -1564,12 +1564,35 @@ const Table3D = (() => {
     return g;
   }
 
+  // Bâtiment construit : le modèle 3D de la carte, mis à l'échelle de la grille de la cité.
+  function entiteModele(c) {
+    const g = new THREE.Group();
+    const interieur = Modeles.objet(c);
+    g.add(interieur);
+    g.userData = { interieur, k: 0 };
+    return g;
+  }
+
+  // Zone des bâtiments dans la cité (repère du joueur 1 ; celle du joueur 2 est en miroir).
+  // À gauche des pièces, à droite des monuments et découvertes.
+  const GRILLE = { x0: -4.05, x1: 1.25, z0: 2.85, z1: 5.45, pasMax: 0.85 };
+
+  // Plus grande case carrée qui loge n bâtiments dans la zone sans qu'ils se touchent.
+  function grilleCite(n) {
+    const L = GRILLE.x1 - GRILLE.x0;
+    const P = GRILLE.z1 - GRILLE.z0;
+    for (let cols = 1; ; cols++) {
+      const pas = Math.min(L / cols, GRILLE.pasMax);
+      if (cols * Math.floor(P / pas + 1e-6) >= n) return { cols, pas };
+    }
+  }
+
   function placer(e, pos, rotY, flip, opts = {}) {
     const c = e.cible;
     const memeAngle = (a, b) => Math.abs(ecartAngle(a, b)) < 1e-3;
     if (c && c.pos.distanceTo(pos) < 1e-4 && memeAngle(c.rotY, rotY) && Math.abs(c.flip - flip) < 1e-3) return;
     const maintenant = performance.now();
-    if (!c) e.actuel = { pos: pos.clone().add(V(0, opts.chute || 0, 0)), rotY, flip };
+    if (!c) e.actuel = { pos: opts.depuis ? opts.depuis.clone() : pos.clone().add(V(0, opts.chute || 0, 0)), rotY, flip };
     const rotDepart = e.actuel.rotY;
     e.depart = { pos: e.actuel.pos.clone(), rotY: rotDepart, flip: e.actuel.flip };
     e.cible = { pos: pos.clone(), rotY: rotDepart + ecartAngle(rotY, rotDepart), flip };
@@ -1655,13 +1678,24 @@ const Table3D = (() => {
       const rot = ji === 0 ? 0 : Math.PI;
       const P = (x, y, z) => V(x * sens, y, z * sens);
 
-      ORDRE.forEach((cat, ci) => {
-        j.cartes.filter((c) => c.categorie === cat).forEach((c, i) => {
-          const e = obtenir(c.uid, () => entiteCarte(c, AGE_NUM[c.age]));
-          placer(e, P(-3.7 + ci * PAS_X, CARTE.e / 2 + i * CARTE.e * 1.1, 2.95 + i * 0.25), rot, 0);
-          e.marche = null;
-          majApparence(e, false, null, false);
-        });
+      // Bâtiments : rangés par catégorie, ligne par ligne, depuis le centre du plateau.
+      const cite = ORDRE.flatMap((cat) => j.cartes.filter((c) => c.categorie === cat));
+      const { cols, pas } = grilleCite(cite.length);
+      const k = (pas * 0.46) / Modeles.RAYON_MAX;
+      cite.forEach((c, i) => {
+        const e = obtenir('mod|' + c.uid, () => entiteModele(c));
+        // La carte qui vient d'être construite cède sa place au modèle, qui part de là où elle était.
+        const carte = entites.get(c.uid);
+        const depuis = !e.cible && carte && !carte.sortie ? carte.actuel.pos : null;
+        if (carte) {
+          if (survol === carte) survol = null;
+          retirer(carte);
+        }
+        const x = GRILLE.x0 + pas * ((i % cols) + 0.5);
+        const z = GRILLE.z0 + pas * (Math.floor(i / cols) + 0.5);
+        placer(e, P(x, 0, z), rot, 0, depuis ? { depuis } : e.cible ? {} : { chute: 2 });
+        if (!e.obj.userData.k) e.obj.userData.interieur.scale.setScalar(k);
+        e.obj.userData.k = k;
       });
 
       j.monuments.forEach((m, mi) => {
@@ -1865,6 +1899,8 @@ const Table3D = (() => {
       e.obj.rotation.set(0, e.actuel.rotY, e.actuel.flip);
       const echelle = (e.sortie ? 1 - t * 0.7 : 1) * (1 + e.lift * 0.25);
       e.obj.scale.setScalar(echelle);
+      const int = e.obj.userData.interieur;
+      if (int) int.scale.setScalar(int.scale.x + (e.obj.userData.k - int.scale.x) * (1 - Math.exp(-dt / 250)));
       if (t >= 1 && e.fin) { const f = e.fin; e.fin = null; f(e); }
     }
 
