@@ -1,0 +1,1519 @@
+{
+  "version": 1,
+  "exporte": "2026-10-27T11:24:39.590Z",
+  "effets": [
+    "Baisse le coût d'achat de la pierre à 1 au lieu de 2",
+    "Baisse le coût d'achat de l'argile à 1 au lieu de 2",
+    "Baisse le coût d'achat du bois à 1 au lieu de 2",
+    "Les ressources offertes ne sont pas cumulées seule une peut être utilisée",
+    "Baisse le coût d'achat du papyrus à 1 au lieu de 2",
+    "Baisse le coût d'achat du verre à 1 au lieu de 2",
+    "Donne 3 pièces pour chaque carte grise du joueur",
+    "Donne 2 pièces pour chaque carte marron du joueur",
+    "Donne 1 pièces pour chaque carte jaune du joueur",
+    "Donne 2 pièces par merveille construite par le joueur",
+    "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte jaune dans la cité qui en possède le plus grandnombre. À la findu jeu, cette carte rapporte 1 point de victoire par cartejaunedanslacitéquienpossèdeleplusgrandnombre",
+    "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte marron et gris dans la cité qui en possède le plus grandnombre. À la findu jeu, cette carte rapporte 1 point de victoire par carte marron et gris danslacitéquienpossèdeleplusgrandnombre",
+    "À la findujeu,cettecarterapporte2pointsdevictoire par Merveille construite dans la cité qui en possède le plusgrandnombre",
+    "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte bleue dans la cité qui en possède le plus grandnombre. À la findujeu, cette carte rapporte 1pointde victoirepar cartebleuedanslacitéquienpossèdeleplusgrandnombre",
+    "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte verte dans la cité qui en possède le plus grandnombre. À la findujeu, cette carte rapporte 1pointde victoirepar cartevertedanslacitéquienpossèdeleplusgrandnombre",
+    "À la findujeu,cettecarterapporte1pointdevictoirepar lotde3piècesdanslacitélaplusriche",
+    "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte rouge dans la cité qui en possède le plus grandnombre. À la findujeu, cette carte rapporte 1pointde victoirepar carterougedanslacitéquienpossèdeleplusgrandnombre",
+    "Donne 1 pièces pour chaque carte rouge du joueur"
+  ],
+  "cartes": [
+    {
+      "id": "f876f1cd-abdd-47ea-97b3-62557a2bca3c",
+      "name": "Chantier",
+      "age": "I",
+      "categorie": "marron",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {
+          "bois": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "6998d3c6-4c07-403c-9716-ec5b412477b9",
+      "name": "Exploitation",
+      "age": "I",
+      "categorie": "marron",
+      "done": true,
+      "cout": {
+        "or": 1
+      },
+      "gain": {
+        "ressources": {
+          "bois": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "4280555f-1bde-4177-afc6-cef4b6ee2763",
+      "name": "Bassin argileux",
+      "age": "I",
+      "categorie": "marron",
+      "done": true,
+      "cout": {
+        "argile": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "dd9d60ad-cf56-42fb-85f0-921ecee0740d",
+      "name": "Cavité",
+      "age": "I",
+      "categorie": "marron",
+      "done": true,
+      "cout": {
+        "or": 1
+      },
+      "gain": {
+        "ressources": {
+          "argile": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "a7bee3bd-9840-4e7f-9d13-f7c3e1b250da",
+      "name": "Gisement",
+      "age": "I",
+      "categorie": "marron",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {
+          "pierre": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "fdbda53f-7776-4864-8d8e-2476ae3876c9",
+      "name": "Mine",
+      "age": "I",
+      "categorie": "marron",
+      "done": true,
+      "cout": {
+        "or": 1
+      },
+      "gain": {
+        "ressources": {
+          "pierre": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "8b7b0da7-1c18-4dd6-8f5f-158c8d367062",
+      "name": "Verrerie",
+      "age": "I",
+      "categorie": "gris",
+      "done": true,
+      "cout": {
+        "or": 1
+      },
+      "gain": {
+        "ressources": {
+          "verre": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "a1103728-e00c-46eb-a2f4-9d6998163126",
+      "name": "Presse",
+      "age": "I",
+      "categorie": "gris",
+      "done": true,
+      "cout": {
+        "or": 1
+      },
+      "gain": {
+        "ressources": {
+          "papyrus": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "3a5ad01f-4c53-4d82-97ec-eb963f540238",
+      "name": "Tour de garde",
+      "age": "I",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 1
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "2bf9ae63-dc1c-424d-9888-5c4a361b1a13",
+      "name": "Écuries",
+      "age": "I",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "bois": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 1
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Haras"
+      ]
+    },
+    {
+      "id": "e97112c1-594e-48e1-9aa7-f217ff1d82fa",
+      "name": "Caserne",
+      "age": "I",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "argile": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 1
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Baraquements"
+      ]
+    },
+    {
+      "id": "2bbe6a17-9ece-4170-bb55-90c2890893b5",
+      "name": "Palissade",
+      "age": "I",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "or": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 1
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Fortifications"
+      ]
+    },
+    {
+      "id": "cc472ba0-4531-421e-b4bd-2e8838bc371d",
+      "name": "Atelier",
+      "age": "I",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 1
+        },
+        "science": {
+          "cadran": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "46dd41d4-a140-4d4a-80cd-4a32cf25918b",
+      "name": "Apothicaire",
+      "age": "I",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 1
+        },
+        "science": {
+          "roue": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "626ad8f2-c406-416d-99db-3fd9632fa1a8",
+      "name": "Scriptorium",
+      "age": "I",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "or": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {
+          "plume": 1
+        },
+        "effets": []
+      },
+      "liens": [
+        "Bibliothèque"
+      ]
+    },
+    {
+      "id": "8b1b558e-dc02-4446-8561-4df7bfcb118f",
+      "name": "Officine",
+      "age": "I",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "or": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {
+          "mortier": 1
+        },
+        "effets": []
+      },
+      "liens": [
+        "Dispensaire"
+      ]
+    },
+    {
+      "id": "fdb195e8-d6d4-462c-bf53-b9339379239b",
+      "name": "Dépôt de pierre",
+      "age": "I",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "or": 3
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Baisse le coût d'achat de la pierre à 1 au lieu de 2"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "dd17ea2b-1036-45da-b5c7-1d95f809e630",
+      "name": "Dépôt d'argile",
+      "age": "I",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "or": 3
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Baisse le coût d'achat de l'argile à 1 au lieu de 2"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "390b9f8e-3cb9-4a57-b36b-1489f07a9a45",
+      "name": "Dépôt de bois",
+      "age": "I",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "or": 3
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Baisse le coût d'achat du bois à 1 au lieu de 2"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "0557d9f4-f84e-4a40-8667-e618f120704c",
+      "name": "Taverne",
+      "age": "I",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {
+          "or": 4
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Phare"
+      ]
+    },
+    {
+      "id": "2da9c2fd-dcad-4863-9fca-9ab340e9965f",
+      "name": "Théâtre",
+      "age": "I",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Statue"
+      ]
+    },
+    {
+      "id": "c85778fa-d594-48a9-a790-c76fa00f230d",
+      "name": "Autel",
+      "age": "I",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Temple"
+      ]
+    },
+    {
+      "id": "0b3c8746-82cd-4c98-9e77-d0120d913168",
+      "name": "Bains",
+      "age": "I",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "pierre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Aqueduc"
+      ]
+    },
+    {
+      "id": "6d865f11-c337-4831-bbb5-d31ed1c9416e",
+      "name": "Scierie",
+      "age": "II",
+      "categorie": "marron",
+      "done": true,
+      "cout": {
+        "or": 2
+      },
+      "gain": {
+        "ressources": {
+          "bois": 2
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "2ecd7d18-5c9d-4b44-b205-111cb334ca87",
+      "name": "Briqueterie",
+      "age": "II",
+      "categorie": "marron",
+      "done": true,
+      "cout": {
+        "or": 2
+      },
+      "gain": {
+        "ressources": {
+          "argile": 2
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "23547ad5-d31e-4357-9a7f-9c1983b2683f",
+      "name": "Carrière",
+      "age": "II",
+      "categorie": "marron",
+      "done": true,
+      "cout": {
+        "or": 2
+      },
+      "gain": {
+        "ressources": {
+          "pierre": 2
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "c93589be-ebe4-4b95-b515-32559d4ba496",
+      "name": "Soufflerie",
+      "age": "II",
+      "categorie": "gris",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {
+          "verre": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "9130c9fb-1b17-4f79-a6ee-8d84c103b783",
+      "name": "Séchoir",
+      "age": "II",
+      "categorie": "gris",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {
+          "papyrus": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "1ec47eb2-b3d3-4ede-b767-d7bdcb92b7f0",
+      "name": "Haras",
+      "age": "II",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "argile": 1,
+        "bois": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 1
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "a8564489-814e-4c6a-80fb-53f4a676bf83",
+      "name": "Baraquements",
+      "age": "II",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "or": 3
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 1
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "1d5e9b7e-df33-4dcf-bb51-7615f2c2c127",
+      "name": "Muraille",
+      "age": "II",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "pierre": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 2
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "3ce62489-ac36-4711-9f50-1b37f5238f7d",
+      "name": "Champ de tir",
+      "age": "II",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "pierre": 1,
+        "bois": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 2
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Atelier de siège"
+      ]
+    },
+    {
+      "id": "92bbaae7-fdb4-4c8d-a5ce-87fb82f9d86e",
+      "name": "Place d'armes",
+      "age": "II",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "argile": 2,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 2
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Cirque"
+      ]
+    },
+    {
+      "id": "698e5397-03dc-43d6-8b3c-2bbf6f6bec8e",
+      "name": "Bibliothèque",
+      "age": "II",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "pierre": 1,
+        "bois": 1,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 2
+        },
+        "science": {
+          "plume": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "4a75ec8e-d87d-430f-8e91-d31f6f0a1c27",
+      "name": "Dispensaire",
+      "age": "II",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "argile": 2,
+        "pierre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 2
+        },
+        "science": {
+          "cadran": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "976ef400-d98a-404f-a2ef-3c21ca005ad4",
+      "name": "École",
+      "age": "II",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "bois": 1,
+        "papyrus": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 1
+        },
+        "science": {
+          "roue": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "03de4bad-72f0-4c00-b6d5-179166a86ba6",
+      "name": "Laboratoire",
+      "age": "II",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "verre": 2,
+        "bois": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 1
+        },
+        "science": {
+          "cadran": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "ccc6bd5e-4a75-4540-9658-9d223a7bb64f",
+      "name": "Forum",
+      "age": "II",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "or": 3,
+        "argile": 1
+      },
+      "gain": {
+        "ressources": {
+          "verre": 1,
+          "papyrus": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": [
+          "Les ressources offertes ne sont pas cumulées seule une peut être utilisée"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "fb1ec1ff-9ceb-4915-b092-be2c31f4cf74",
+      "name": "Caravansérail",
+      "age": "II",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "or": 2,
+        "verre": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {
+          "bois": 1,
+          "argile": 1,
+          "pierre": 1
+        },
+        "points": {},
+        "science": {},
+        "effets": [
+          "Les ressources offertes ne sont pas cumulées seule une peut être utilisée"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "5cbb22b2-0147-4d76-ba09-8c1a5c27b89e",
+      "name": "Douanes",
+      "age": "II",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "or": 4
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Baisse le coût d'achat du papyrus à 1 au lieu de 2",
+          "Baisse le coût d'achat du verre à 1 au lieu de 2"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "aba90211-0530-4f2d-a6aa-74f84d359dd1",
+      "name": "Brasserie",
+      "age": "II",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {
+          "or": 6
+        },
+        "points": {},
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Arène"
+      ]
+    },
+    {
+      "id": "bc42474e-728b-48b3-9827-b723ac36a6b8",
+      "name": "Tribunal",
+      "age": "II",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "bois": 2,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 5
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "b924f277-7076-42a6-a569-278c7b28f34d",
+      "name": "Statue",
+      "age": "II",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "argile": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 4
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Jardins"
+      ]
+    },
+    {
+      "id": "5a04a929-e2b5-4fe1-8a94-b94a99c5749d",
+      "name": "Temple",
+      "age": "II",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "bois": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 4
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Panthéon"
+      ]
+    },
+    {
+      "id": "2cffd7e0-b257-4fd5-9f91-4b9ed68843af",
+      "name": "Aqueduc",
+      "age": "II",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "pierre": 3
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 5
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "5fac6249-3cf1-431a-98f8-cdc52a903fb2",
+      "name": "Rostres",
+      "age": "II",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "pierre": 1,
+        "bois": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 4
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": [
+        "Sénat"
+      ]
+    },
+    {
+      "id": "6a1a06c2-25b6-4a0b-9db9-cce50ab49569",
+      "name": "Arsenal",
+      "age": "III",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "argile": 3,
+        "bois": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 3
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "ee3ace30-26c5-4c08-bd7b-0b9150b8459b",
+      "name": "Prétoire",
+      "age": "III",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "or": 8
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 3
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "ddffef67-5f3e-4526-a3c5-122c263f56e6",
+      "name": "Fortifications",
+      "age": "III",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "pierre": 2,
+        "argile": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 2
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "cf4eb369-724b-47fe-bf35-e797e921efe0",
+      "name": "Atelier de siège",
+      "age": "III",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "bois": 3,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 2
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "57583ab1-9783-4e36-b60b-02fcaff6cc3c",
+      "name": "Cirque",
+      "age": "III",
+      "categorie": "rouge",
+      "done": true,
+      "cout": {
+        "argile": 2,
+        "pierre": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "bataille": 2
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "0fe9e1eb-ceec-4a5a-aba8-5e8d7856dfbe",
+      "name": "Armurerie",
+      "age": "III",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "pierre": 2,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": [
+          "Donne 1 pièces pour chaque carte rouge du joueur"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "f507d03c-ca7d-46f2-bb73-1d6dfea26fd0",
+      "name": "Académie",
+      "age": "III",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "pierre": 1,
+        "bois": 1,
+        "verre": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {
+          "tablette": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "080726d6-c68d-4f77-b25c-6e5e33bf1d32",
+      "name": "Étude",
+      "age": "III",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "bois": 2,
+        "verre": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {
+          "tablette": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "77af3cd4-c46d-4dab-b02b-e41f62d4a354",
+      "name": "Université",
+      "age": "III",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "argile": 1,
+        "verre": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 2
+        },
+        "science": {
+          "globe": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "c9e68a8e-1230-4f33-a257-248729d81852",
+      "name": "Observatoire",
+      "age": "III",
+      "categorie": "vert",
+      "done": true,
+      "cout": {
+        "papyrus": 2,
+        "pierre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 2
+        },
+        "science": {
+          "globe": 1
+        },
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "7cf0a1d0-7944-4e01-b146-613ca0a6c0d9",
+      "name": "Chambre de commerce",
+      "age": "III",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "papyrus": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": [
+          "Donne 3 pièces pour chaque carte grise du joueur"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "b1e2a231-48b2-4002-b7da-12e715e9eec0",
+      "name": "Port",
+      "age": "III",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "bois": 1,
+        "verre": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": [
+          "Donne 2 pièces pour chaque carte marron du joueur"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "875a64eb-d3a0-46e4-9552-304a86230368",
+      "name": "Phare",
+      "age": "III",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "argile": 2,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": [
+          "Donne 1 pièces pour chaque carte jaune du joueur"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "6d1e45a6-7c64-445a-92fb-da4ec3de3982",
+      "name": "Arène",
+      "age": "III",
+      "categorie": "jaune",
+      "done": true,
+      "cout": {
+        "bois": 1,
+        "argile": 1,
+        "pierre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 3
+        },
+        "science": {},
+        "effets": [
+          "Donne 2 pièces par merveille construite par le joueur"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "856b0928-6997-4af1-a356-83059335de00",
+      "name": "Palace",
+      "age": "III",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "argile": 1,
+        "pierre": 1,
+        "bois": 1,
+        "verre": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 7
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "941d19cd-d9e9-40c2-a6a0-b46357a1cc45",
+      "name": "Hôtel de ville",
+      "age": "III",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "pierre": 3,
+        "bois": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 7
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "c19e631f-8f1f-49d4-98e8-7658069c36cc",
+      "name": "Obélisque",
+      "age": "III",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "pierre": 2,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 5
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "b2c5d277-0c3a-41be-8e98-d0cee253db4b",
+      "name": "Jardins",
+      "age": "III",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "argile": 2,
+        "bois": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 6
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "970db6f8-df0f-40d3-ac4c-36fb897932e4",
+      "name": "Panthéon",
+      "age": "III",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {
+        "argile": 1,
+        "bois": 1,
+        "papyrus": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {
+          "victoire": 6
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "2be8bd4f-b9e1-402a-be8f-cf8fa729b097",
+      "name": "Sénat",
+      "age": "III",
+      "categorie": "bleu",
+      "done": true,
+      "cout": {},
+      "gain": {
+        "ressources": {
+          "argile": 2,
+          "pierre": 1,
+          "papyrus": 1
+        },
+        "points": {
+          "victoire": 6
+        },
+        "science": {},
+        "effets": []
+      },
+      "liens": []
+    },
+    {
+      "id": "6a78f18a-7fc0-468d-9fd5-e4f51f0af481",
+      "name": "Guilde des commerçants",
+      "age": "III",
+      "categorie": "violet",
+      "done": true,
+      "cout": {
+        "argile": 1,
+        "bois": 1,
+        "papyrus": 1,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte jaune dans la cité qui en possède le plus grandnombre. À la findu jeu, cette carte rapporte 1 point de victoire par cartejaunedanslacitéquienpossèdeleplusgrandnombre"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "4fb83ffc-acb9-4fe9-b120-bc40cd82c764",
+      "name": "Guilde des armateurs",
+      "age": "III",
+      "categorie": "violet",
+      "done": true,
+      "cout": {
+        "argile": 1,
+        "pierre": 1,
+        "verre": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte marron et gris dans la cité qui en possède le plus grandnombre. À la findu jeu, cette carte rapporte 1 point de victoire par carte marron et gris danslacitéquienpossèdeleplusgrandnombre"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "4c862f23-003f-454b-ba5e-cb573460d127",
+      "name": "Guilde des bâtisseurs",
+      "age": "III",
+      "categorie": "violet",
+      "done": true,
+      "cout": {
+        "pierre": 2,
+        "argile": 1,
+        "bois": 1,
+        "verre": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "À la findujeu,cettecarterapporte2pointsdevictoire par Merveille construite dans la cité qui en possède le plusgrandnombre"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "357b0440-b831-42d9-814d-a1fcf7cfc0c5",
+      "name": "Guilde des magistrats",
+      "age": "III",
+      "categorie": "violet",
+      "done": true,
+      "cout": {
+        "bois": 2,
+        "argile": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte bleue dans la cité qui en possède le plus grandnombre. À la findujeu, cette carte rapporte 1pointde victoirepar cartebleuedanslacitéquienpossèdeleplusgrandnombre"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "06e90c0e-49f5-46dc-b787-1a3dadc119f7",
+      "name": "Guilde des scientifiques",
+      "age": "III",
+      "categorie": "violet",
+      "done": true,
+      "cout": {
+        "argile": 2,
+        "bois": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte verte dans la cité qui en possède le plus grandnombre. À la findujeu, cette carte rapporte 1pointde victoirepar cartevertedanslacitéquienpossèdeleplusgrandnombre"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "4e130e7f-1c08-49e9-9198-1fab417c8178",
+      "name": "Guilde des usuriers",
+      "age": "III",
+      "categorie": "violet",
+      "done": true,
+      "cout": {
+        "pierre": 2,
+        "bois": 2
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "À la findujeu,cettecarterapporte1pointdevictoirepar lotde3piècesdanslacitélaplusriche"
+        ]
+      },
+      "liens": []
+    },
+    {
+      "id": "4151ece1-90cb-4e64-9568-197d307ef11b",
+      "name": "Guilde des tacticiens",
+      "age": "III",
+      "categorie": "violet",
+      "done": true,
+      "cout": {
+        "pierre": 2,
+        "argile": 1,
+        "papyrus": 1
+      },
+      "gain": {
+        "ressources": {},
+        "points": {},
+        "science": {},
+        "effets": [
+          "Au moment où elle est construite, la carte rapporte 1 pièce au joueur par carte rouge dans la cité qui en possède le plus grandnombre. À la findujeu, cette carte rapporte 1pointde victoirepar carterougedanslacitéquienpossèdeleplusgrandnombre"
+        ]
+      },
+      "liens": []
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Icônes des ressources</title>
+  <style>
+    :root { --fond: #1d1a16; --texte: #efe6d6; --doux: #b3a68f; --accent: #f0c36a; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      background: radial-gradient(ellipse at 50% 40%, #3a3229 0%, var(--fond) 75%);
+      color: var(--texte);
+      font: 15px/1.4 system-ui, "Segoe UI", sans-serif;
+      padding: 24px 16px;
+    }
+    h1 { margin: 0 0 4px; text-align: center; color: var(--accent); font-size: 22px; }
+    p { margin: 0 0 20px; text-align: center; color: var(--doux); }
+    .grille { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+    figure {
+      margin: 0; width: 240px;
+      background: rgba(255, 255, 255, .04);
+      border: 1px solid rgba(255, 255, 255, .08);
+      border-radius: 16px;
+      padding: 10px 10px 14px;
+      text-align: center;
+    }
+    canvas { width: 100%; aspect-ratio: 1; display: block; }
+    figcaption { font-weight: 700; font-size: 17px; margin-top: 4px; }
+    .boutons { text-align: center; margin-top: 20px; }
+    button {
+      font: inherit; color: var(--texte); background: #342e26;
+      border: 1px solid #4a4136; border-radius: 8px; padding: 6px 14px; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h1>Icônes du jeu</h1>
+  <p>Modèles 3D lowpoly, rendus en 512 × 512 sur fond transparent.</p>
+  <div class="grille" id="grille"></div>
+  <div class="boutons"><button id="pause">Arrêter la rotation</button></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="icones.js"></script>
+  <script>
+    const NOMS = { or: 'Or', bois: 'Bois', argile: 'Argile', pierre: 'Pierre', verre: 'Verre', papyrus: 'Papyrus',
+      pv: 'Points de victoire', guerre: 'Guerre', sci_astre: 'Astre', sci_fiole: 'Fiole', sci_engrenage: 'Engrenage',
+      sci_compas: 'Compas', sci_parchemin: 'Parchemin', sci_balance: 'Balance' };
+    const options = { tourne: true };
+    const grille = document.getElementById('grille');
+    Icones.RESSOURCES.forEach((r) => {
+      const fig = document.createElement('figure');
+      const canvas = document.createElement('canvas');
+      const legende = document.createElement('figcaption');
+      legende.textContent = NOMS[r];
+      fig.append(canvas, legende);
+      grille.append(fig);
+      Icones.animer(canvas, r, options);
+    });
+    document.getElementById('pause').addEventListener('click', (e) => {
+      options.tourne = !options.tourne;
+      e.target.textContent = options.tourne ? 'Arrêter la rotation' : 'Reprendre la rotation';
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saisie des cartes</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #fffdf8; --ink: #2b2620; --muted: #7a7064; --line: #e2dccf;
+    --accent: #b5651d; --accent-ink: #fff; --ok: #3d8b4f; --danger: #b23a3a; --chip: #f1e7d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1a17; --panel: #262320; --ink: #eee7dc; --muted: #a2988a; --line: #3a3530;
+      --accent: #d9893f; --accent-ink: #1c1a17; --ok: #6cbf7d; --danger: #e06b6b; --chip: #3a3229; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, "Segoe UI", sans-serif; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 12px; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--danger); }
+  input, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0 auto 0 0; }
+  .tabs button.active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .progress { height: 4px; background: var(--line); }
+  .progress > div { height: 100%; background: var(--ok); transition: width .3s; }
+  main { display: grid; grid-template-columns: 240px 1fr; min-height: calc(100vh - 60px); }
+  aside { border-right: 1px solid var(--line); padding: 10px; overflow-y: auto; max-height: calc(100vh - 60px); position: sticky; top: 0; }
+  aside input { width: 100%; margin-bottom: 8px; }
+  .card-item { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .card-item:hover { background: var(--chip); }
+  .card-item.current { background: var(--accent); color: var(--accent-ink); }
+  .card-item .st { width: 16px; text-align: center; color: var(--ok); }
+  .card-item.current .st { color: inherit; }
+  section.view { padding: 18px 22px; max-width: 980px; }
+  .name-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .name-row input.name { font-size: 24px; font-weight: 700; border-color: transparent; background: transparent; padding: 2px 6px; min-width: 260px; flex: 1; }
+  .name-row input.name:hover { border-color: var(--line); }
+  .counter-label { color: var(--muted); font-size: 13px; }
+  .block { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+  .block h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  .block h3 { font-size: 13px; color: var(--muted); margin: 12px 0 6px; font-weight: 600; }
+  .counters { display: flex; flex-wrap: wrap; gap: 8px; }
+  .counter { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px 4px 10px; background: var(--bg); }
+  .counter.on { border-color: var(--accent); background: var(--chip); }
+  .counter .lbl { min-width: 86px; }
+  .counter button { width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+  .counter .val { width: 22px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--chip); border-radius: 999px; padding: 4px 6px 4px 12px; font-size: 14px; }
+  .chip button { border: none; background: transparent; padding: 0 4px; color: var(--muted); }
+  .chip.suggest { background: transparent; border: 1px dashed var(--line); padding: 4px 12px; cursor: pointer; }
+  .chip.suggest:hover { border-color: var(--accent); }
+  .add-row { display: flex; gap: 8px; }
+  .add-row input { flex: 1; }
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .meta { display: flex; gap: 12px; flex-wrap: wrap; }
+  .meta label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  textarea { width: 100%; min-height: 260px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  tr.todo td { color: var(--muted); }
+  .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(30px); opacity: 0; background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 8px; transition: .25s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+  .hidden { display: none !important; }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } aside { position: static; max-height: 220px; border-right: none; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏛️ Saisie des cartes</h1>
+  <div class="tabs">
+    <button data-tab="noms">Noms</button>
+    <button data-tab="saisie">Saisie</button>
+    <button data-tab="recap">Récap</button>
+  </div>
+  <span class="hint" id="count"></span>
+  <button id="btn-export">💾 Exporter JSON</button>
+  <button id="btn-import">📂 Importer</button>
+  <input type="file" id="file-import" accept=".json" class="hidden">
+</header>
+<div class="progress"><div id="progress-bar" style="width:0"></div></div>
+
+<main>
+  <aside id="sidebar">
+    <input id="search" placeholder="Rechercher…">
+    <div id="card-list"></div>
+  </aside>
+
+  <!-- Onglet Noms -->
+  <section class="view" id="view-noms">
+    <div class="block">
+      <h2>Ajouter des noms de cartes</h2>
+      <p class="hint">Colle un nom par ligne. Les doublons sont ignorés, les cartes déjà saisies sont conservées.</p>
+      <textarea id="names-input" placeholder="Chantier&#10;Exploitation&#10;Bassin argileux&#10;…"></textarea>
+      <div class="actions"><button class="primary" id="btn-add-names">Ajouter à la liste</button></div>
+    </div>
+  </section>
+
+  <!-- Onglet Saisie -->
+  <section class="view hidden" id="view-saisie">
+    <div id="no-card" class="empty">Aucune carte. Va dans l'onglet <b>Noms</b> pour en ajouter.</div>
+    <div id="editor" class="hidden">
+      <div class="name-row">
+        <input class="name" id="f-name" title="Cliquer pour renommer">
+        <span class="hint" id="f-pos"></span>
+      </div>
+
+      <div class="block">
+        <h2>Infos (optionnel)</h2>
+        <div class="meta">
+          <label>Âge
+            <select id="f-age"><option value="">—</option><option>I</option><option>II</option><option>III</option></select>
+          </label>
+          <label>Catégorie
+            <select id="f-cat">
+              <option value="">—</option>
+              <option value="marron">Marron (matières premières)</option>
+              <option value="gris">Gris (produits manufacturés)</option>
+              <option value="bleu">Bleu (civil)</option>
+              <option value="vert">Vert (scientifique)</option>
+              <option value="jaune">Jaune (commercial)</option>
+              <option value="rouge">Rouge (militaire)</option>
+              <option value="violet">Violet (guilde)</option>
+              <option value="merveille">Merveille</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="block">
+        <h2>Coût</h2>
+        <div class="counters" id="cost-counters"></div>
+        <p class="hint" style="margin:8px 0 0">Tout à 0 = gratuite.</p>
+      </div>
+
+      <div class="block">
+        <h2>Ce que la carte fait gagner</h2>
+        <h3>Ressources &amp; or</h3>
+        <div class="counters" id="gain-res"></div>
+        <h3>Points</h3>
+        <div class="counters" id="gain-pts"></div>
+        <h3>Symboles scientifiques</h3>
+        <div class="counters" id="gain-sci"></div>
+        <h3>Effets spéciaux</h3>
+        <div class="add-row">
+          <input id="effect-input" list="effects-dl" placeholder="Écris un effet ou choisis-en un déjà utilisé…">
+          <datalist id="effects-dl"></datalist>
+          <button id="btn-add-effect">Ajouter</button>
+        </div>
+        <div class="chips" id="effects-chips"></div>
+        <div id="effects-suggest-wrap" class="hidden">
+          <h3>Effets déjà utilisés (clic pour ajouter)</h3>
+          <div class="chips" id="effects-suggest"></div>
+        </div>
+      </div>
+
+      <div class="block">
+        <h2>Lien : donne accès à…</h2>
+        <div class="add-row">
+          <input id="link-input" list="links-dl" placeholder="Choisis une autre carte…">
+          <datalist id="links-dl"></datalist>
+          <button id="btn-add-link">Ajouter</button>
+        </div>
+        <div class="chips" id="links-chips"></div>
+        <p class="hint" id="linked-from" style="margin:8px 0 0"></p>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="btn-save">✔ Enregistrer et suivante</button>
+        <button id="btn-prev">← Précédente</button>
+        <button id="btn-next">Suivante →</button>
+        <span class="hint">Raccourci : Ctrl + Entrée</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Onglet Récap -->
+  <section class="view hidden" id="view-recap">
+    <div class="actions" style="margin-bottom:12px">
+      <label class="hint"><input type="checkbox" id="recap-todo"> Seulement les cartes non saisies</label>
+    </div>
+    <div id="recap"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY = 'saisie-cartes-v1';
+const RES = [['bois','Bois','🪵'],['pierre','Pierre','🪨'],['argile','Argile','🧱'],['verre','Verre','🔷'],['papyrus','Papyrus','📜']];
+const OR = ['or','Or','🪙'];
+const PTS = [['bataille','Bataille','⚔️'],['victoire','Victoire','🏆']];
+const SCI = [['globe','Globe','🌐'],['roue','Roue','🛞'],['tablette','Tablette','🪧'],['mortier','Mortier','⚗️'],['cadran','Cadran','🕰️'],['plume','Plume','🪶']];
+const ALL = Object.fromEntries([...RES, OR, ...PTS, ...SCI].map(([k, l, i]) => [k, { l, i }]));
+const CAT_LABEL = { marron:'Marron', gris:'Gris', bleu:'Bleu', vert:'Vert', jaune:'Jaune', rouge:'Rouge', violet:'Violet', merveille:'Merveille' };
+
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+function emptyCard(name) {
+  return { id: crypto.randomUUID(), name, age: '', categorie: '', done: false,
+    cout: {}, gain: { ressources: {}, points: {}, science: {}, effets: [] }, liens: [] };
+}
+
+let state = load();
+let form = null;      // copie de travail de la carte courante
+let dirty = false;
+
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.cards)) return s; } catch {}
+  return { cards: [], effets: [], current: 0, tab: 'noms' };
+}
+function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { toast('⚠️ Sauvegarde impossible, exporte en JSON !'); }
+}
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+// ---------- Onglets ----------
+function setTab(tab) {
+  if (tab !== 'saisie' && !confirmLeave()) return;
+  state.tab = tab; persist();
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  ['noms','saisie','recap'].forEach(t => $('#view-' + t).classList.toggle('hidden', t !== tab));
+  if (tab === 'saisie') openCard(state.current, true);
+  if (tab === 'recap') renderRecap();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+
+// ---------- Liste latérale ----------
+function renderSidebar() {
+  const q = $('#search').value.trim().toLowerCase();
+  const list = $('#card-list'); list.innerHTML = '';
+  state.cards.forEach((c, i) => {
+    if (q && !c.name.toLowerCase().includes(q)) return;
+    const item = el('div', { className: 'card-item' + (i === state.current && state.tab === 'saisie' ? ' current' : '') },
+      el('span', { className: 'st', textContent: c.done ? '✓' : '·' }), el('span', { textContent: c.name }));
+    item.onclick = () => { if (state.tab !== 'saisie') setTab('saisie'); goTo(i); };
+    list.append(item);
+  });
+  const done = state.cards.filter(c => c.done).length;
+  $('#count').textContent = `${done} / ${state.cards.length} saisies`;
+  $('#progress-bar').style.width = state.cards.length ? (100 * done / state.cards.length) + '%' : '0';
+}
+$('#search').oninput = renderSidebar;
+
+// ---------- Ajout des noms ----------
+$('#btn-add-names').onclick = () => {
+  const existing = new Set(state.cards.map(c => c.name.toLowerCase()));
+  let added = 0;
+  for (const raw of $('#names-input').value.split('\n')) {
+    const name = raw.trim();
+    if (!name || existing.has(name.toLowerCase())) continue;
+    existing.add(name.toLowerCase()); state.cards.push(emptyCard(name)); added++;
+  }
+  $('#names-input').value = '';
+  persist(); renderSidebar();
+  toast(`${added} carte(s) ajoutée(s)`);
+  if (added) { const first = state.cards.findIndex(c => !c.done); state.current = Math.max(0, first); setTab('saisie'); }
+};
+
+// ---------- Éditeur ----------
+function counter(get, set, [key, label, icon]) {
+  const val = el('span', { className: 'val' });
+  const box = el('div', { className: 'counter' });
+  const refresh = () => { const v = get(key) || 0; val.textContent = v; box.classList.toggle('on', v > 0); };
+  const change = d => { set(key, Math.max(0, (get(key) || 0) + d)); dirty = true; refresh(); };
+  box.append(el('span', { className: 'lbl', textContent: `${icon} ${label}` }),
+    el('button', { textContent: '−', onclick: () => change(-1), tabIndex: -1 }), val,
+    el('button', { textContent: '+', onclick: () => change(1), tabIndex: -1 }));
+  refresh();
+  return box;
+}
+function setter(obj) { return (k, v) => { if (v) obj[k] = v; else delete obj[k]; }; }
+
+function openCard(i, force) {
+  const has = state.cards.length > 0;
+  $('#no-card').classList.toggle('hidden', has);
+  $('#editor').classList.toggle('hidden', !has);
+  if (!has) { renderSidebar(); return; }
+  state.current = Math.min(Math.max(0, i), state.cards.length - 1);
+  form = structuredClone(state.cards[state.current]);
+  dirty = false;
+
+  $('#f-name').value = form.name;
+  $('#f-pos').textContent = `Carte ${state.current + 1} / ${state.cards.length}` + (form.done ? ' · déjà enregistrée' : '');
+  $('#f-age').value = form.age; $('#f-cat').value = form.categorie;
+
+  const g = form.gain;
+  $('#cost-counters').replaceChildren(...[...RES, OR].map(d => counter(k => form.cout[k], setter(form.cout), d)));
+  $('#gain-res').replaceChildren(...[...RES, OR].map(d => counter(k => g.ressources[k], setter(g.ressources), d)));
+  $('#gain-pts').replaceChildren(...PTS.map(d => counter(k => g.points[k], setter(g.points), d)));
+  $('#gain-sci').replaceChildren(...SCI.map(d => counter(k => g.science[k], setter(g.science), d)));
+  $('#effect-input').value = ''; $('#link-input').value = '';
+  renderEffects(); renderLinks();
+  renderSidebar();
+  persist();
+}
+
+function renderEffects() {
+  $('#effects-chips').replaceChildren(...form.gain.effets.map((e, i) =>
+    el('span', { className: 'chip' }, e, el('button', { textContent: '×', title: 'Retirer',
+      onclick: () => { form.gain.effets.splice(i, 1); dirty = true; renderEffects(); } }))));
+  const unused = state.effets.filter(e => !form.gain.effets.includes(e));
+  $('#effects-dl').replaceChildren(...unused.map(e => el('option', { value: e })));
+  $('#effects-suggest-wrap').classList.toggle('hidden', !unused.length);
+  $('#effects-suggest').replaceChildren(...unused.map(e =>
+    el('span', { className: 'chip suggest', textContent: '+ ' + e, onclick: () => addEffect(e) })));
+}
+function addEffect(text) {
+  text = (text ?? $('#effect-input').value).trim();
+  if (!text) return;
+  if (!form.gain.effets.includes(text)) form.gain.effets.push(text);
+  $('#effect-input').value = ''; dirty = true; renderEffects();
+}
+$('#btn-add-effect').onclick = () => addEffect();
+$('#effect-input').onkeydown = e => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); addEffect(); } };
+
+function renderLinks() {
+  $('#links-chips').replaceChildren(...form.liens.map((id, i) => {
+    const c = state.cards.find(x => x.id === id);
+    return el('span', { className: 'chip' }, '🔗 ' + (c ? c.name : '(carte supprimée)'),
+      el('button', { textContent: '×', title: 'Retirer', onclick: () => { form.liens.splice(i, 1); dirty = true; renderLinks(); } }));
+  }));
+  const options = state.cards.filter(c => c.id !== form.id && !form.liens.includes(c.id));
+  $('#links-dl').replaceChildren(...options.map(c => el('option', { value: c.name })));
+  const from = state.cards.filter(c => c.id !== form.id && c.liens.includes(form.id)).map(c => c.name);
+  $('#linked-from').textContent = from.length ? 'Accessible grâce à : ' + from.join(', ') : '';
+}
+function addLink() {
+  const name = $('#link-input').value.trim().toLowerCase();
+  if (!name) return;
+  const c = state.cards.find(x => x.name.toLowerCase() === name && x.id !== form.id);
+  if (!c) { toast('Carte introuvable : choisis un nom dans la liste'); return; }
+  if (!form.liens.includes(c.id)) form.liens.push(c.id);
+  $('#link-input').value = ''; dirty = true; renderLinks();
+}
+$('#btn-add-link').onclick = addLink;
+$('#link-input').onkeydown = e => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); addLink(); } };
+$('#link-input').addEventListener('input', e => {
+  // sélection directe dans la liste déroulante → ajout immédiat
+  if (e.inputType === 'insertReplacementText' || !e.inputType) addLink();
+});
+
+$('#f-name').oninput = () => { form.name = $('#f-name').value; dirty = true; };
+$('#f-age').onchange = () => { form.age = $('#f-age').value; dirty = true; };
+$('#f-cat').onchange = () => { form.categorie = $('#f-cat').value; dirty = true; };
+
+function save() {
+  if ($('#effect-input').value.trim()) addEffect();
+  if ($('#link-input').value.trim()) addLink();
+  form.name = form.name.trim() || state.cards[state.current].name;
+  form.done = true;
+  state.cards[state.current] = form;
+  for (const e of form.gain.effets) if (!state.effets.includes(e)) state.effets.push(e);
+  dirty = false; persist();
+  toast('✔ ' + form.name + ' enregistrée');
+}
+function confirmLeave() { return !dirty || confirm('Modifications non enregistrées sur cette carte. Les abandonner ?'); }
+function goTo(i) { if (confirmLeave()) openCard(i); }
+
+$('#btn-save').onclick = () => {
+  save();
+  const next = state.cards.findIndex((c, i) => i > state.current && !c.done);
+  const any = state.cards.findIndex(c => !c.done);
+  if (next >= 0) openCard(next);
+  else if (any >= 0) openCard(any);
+  else { toast('🎉 Toutes les cartes sont saisies !'); setTab('recap'); }
+};
+$('#btn-prev').onclick = () => goTo(state.current - 1);
+$('#btn-next').onclick = () => goTo(state.current + 1);
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'Enter' && state.tab === 'saisie' && form) { e.preventDefault(); $('#btn-save').click(); }
+});
+window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+
+// ---------- Récap ----------
+const fmt = obj => Object.entries(obj || {}).map(([k, v]) => `${v} ${ALL[k].i} ${ALL[k].l}`);
+function renderRecap() {
+  renderSidebar();
+  const onlyTodo = $('#recap-todo').checked;
+  if (!state.cards.length) { $('#recap').replaceChildren(el('div', { className: 'empty', textContent: 'Aucune carte pour le moment.' })); return; }
+  const head = el('tr', {}, ...['Nom','Âge / Cat.','Coût','Gains','Lien vers',''].map(t => el('th', { textContent: t })));
+  const rows = state.cards.map((c, i) => {
+    if (onlyTodo && c.done) return null;
+    const g = c.gain;
+    const gains = [...fmt(g.ressources), ...fmt(g.points), ...fmt(g.science), ...g.effets.map(e => '✨ ' + e)];
+    const cost = fmt(c.cout);
+    const links = c.liens.map(id => state.cards.find(x => x.id === id)?.name || '?');
+    const edit = el('button', { textContent: 'Modifier', onclick: () => { state.current = i; setTab('saisie'); } });
+    const del = el('button', { className: 'danger', textContent: '🗑', title: 'Supprimer la carte', onclick: () => {
+      if (!confirm(`Supprimer « ${c.name} » ?`)) return;
+      state.cards.splice(i, 1);
+      state.cards.forEach(x => x.liens = x.liens.filter(id => id !== c.id));
+      state.current = Math.min(state.current, Math.max(0, state.cards.length - 1));
+      persist(); renderRecap();
+    } });
+    return el('tr', { className: c.done ? '' : 'todo' },
+      el('td', {}, el('b', { textContent: c.name }), c.done ? '' : el('div', { className: 'hint', textContent: 'non saisie' })),
+      el('td', { textContent: [c.age, CAT_LABEL[c.categorie]].filter(Boolean).join(' · ') || '—' }),
+      el('td', { innerHTML: c.done ? (cost.join('<br>') || 'Gratuite') : '' }),
+      el('td', { innerHTML: gains.join('<br>') || (c.done ? '—' : '') }),
+      el('td', { textContent: links.join(', ') || '' }),
+      el('td', {}, edit, ' ', del));
+  }).filter(Boolean);
+  $('#recap').replaceChildren(el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)));
+}
+$('#recap-todo').onchange = renderRecap;
+
+// ---------- Export / import ----------
+$('#btn-export').onclick = () => {
+  if (dirty && confirm('Enregistrer la carte en cours avant d\'exporter ?')) save();
+  const out = { version: 1, exporte: new Date().toISOString(), effets: state.effets,
+    cartes: state.cards.map(c => ({ ...c, liens: c.liens.map(id => state.cards.find(x => x.id === id)?.name).filter(Boolean) })) };
+  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })), download: 'cartes.json' });
+  a.click(); URL.revokeObjectURL(a.href);
+  toast('💾 cartes.json exporté');
+};
+$('#btn-import').onclick = () => $('#file-import').click();
+$('#file-import').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.cartes)) throw 0;
+    if (state.cards.length && !confirm('Remplacer toutes les cartes actuelles par celles du fichier ?')) return;
+    const cards = data.cartes.map(c => ({ ...emptyCard(c.name), ...c, id: c.id || crypto.randomUUID() }));
+    const byName = Object.fromEntries(cards.map(c => [c.name, c.id]));
+    cards.forEach(c => c.liens = (c.liens || []).map(n => byName[n]).filter(Boolean));
+    state = { cards, effets: data.effets || [], current: 0, tab: 'recap' };
+    dirty = false; persist(); setTab('recap');
+    toast(`📂 ${cards.length} cartes importées`);
+  } catch { toast('Fichier invalide'); }
+};
+
+// ---------- Démarrage ----------
+renderSidebar();
+setTab(state.cards.length ? state.tab : 'noms');
+</script>
+</body>
+</html>

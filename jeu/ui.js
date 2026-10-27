@@ -1,0 +1,438 @@
+// Interface : rendu du plateau, interactions et animations légères.
+(() => {
+  const $ = (sel, el = document) => el.querySelector(sel);
+  const elem = (html) => {
+    const t = document.createElement('template');
+    t.innerHTML = html.trim();
+    return t.content.firstElementChild;
+  };
+  const AGES = ['', 'I', 'II', 'III'];
+
+  let selection = null; // { r, k } : carte du marché choisie
+  let vue = null; // joueur assis côté caméra
+
+  const hudDe = (ji) => $(`.hud[data-joueur="${ji}"]`);
+
+  // ---------- Fragments HTML ----------
+
+  const piece = (n) => {
+    const icone = Icones.rognee('or');
+    return icone
+      ? `<span class="piece-icone" title="${n} pièce(s)"><img src="${icone.url}" alt=""><b>${n}</b></span>`
+      : `<span class="piece">${n}</span>`;
+  };
+  const iconeRes = (r) => {
+    const icone = Icones.rognee(r);
+    const nom = RESSOURCE_INFO[r].nom;
+    return icone
+      ? `<img class="res-icone" src="${icone.url}" alt="${nom}" title="${nom}">`
+      : `<span class="res res-${r}" title="${nom}">${RESSOURCE_INFO[r].lettre}</span>`;
+  };
+  // Icône 3D quelconque ; les points de victoire portent leur nombre dans la couronne.
+  const icone = (id, titre, repli, cls = 'res-icone') => {
+    const ic = Icones.rognee(id);
+    return ic ? `<img class="${cls}" src="${ic.url}" alt="${titre}" title="${titre}">` : repli;
+  };
+  const pv = (n) => {
+    const ic = Icones.rognee('pv');
+    return ic
+      ? `<span class="piece-icone pv-icone" title="${n} point(s) de victoire"><img src="${ic.url}" alt=""><b>${n}</b></span>`
+      : `<span class="pv">${n}★</span>`;
+  };
+  const guerre = (n) => `<span class="bouclier" title="${n} bouclier(s)">${Array.from({ length: n }, () => icone('guerre', 'Bouclier', '⚔')).join('')}</span>`;
+  const science = (s) => icone('sci_' + s, NOMS_SCIENCE[s], SYMBOLES[s], 'sci-icone');
+  const NOMS_SCIENCE = { astre: 'Astre', fiole: 'Fiole', engrenage: 'Engrenage', compas: 'Compas', parchemin: 'Parchemin', balance: 'Balance' };
+  const iconesRes = (r, n) => Array.from({ length: n }, () => iconeRes(r)).join('');
+
+  function coutHTML(cout) {
+    const parts = [];
+    if (cout.or) parts.push(piece(cout.or));
+    RESSOURCES.forEach((r) => { if (cout[r]) parts.push(iconesRes(r, cout[r])); });
+    return parts.join('') || iconeGratuit();
+  }
+
+  const iconeGratuit = () => '<span class="gratuit">Gratuit</span>';
+
+  function decrireEffet(e) {
+    const coul = (l) => l.join('/');
+    switch (e.type) {
+      case 'commerce': return `Achat ${e.res.map(iconeRes).join('')} à 1`;
+      case 'orParCarte': return `${piece(e.n)} par carte ${coul(e.couleurs)}`;
+      case 'orParEtape': return `${piece(e.n)} par étape de monument`;
+      case 'pvParCarte': return `${pv(e.n)} par carte ${coul(e.couleurs)}${{ moi: '', adv: ' adverse', deux: ' (2 cités)' }[e.cible]}`;
+      case 'pvParEtape': return `${pv(e.n)} par étape de monument`;
+      case 'pvParDecouverte': return `${pv(e.n)} par découverte`;
+      case 'pvParOr': return `${pv(1)} par ${e.par} pièces`;
+      case 'reductionCommerce': return 'Achats −1';
+      case 'rejouer': return 'Rejoue';
+      case 'decouverte': return 'Découverte';
+      case 'adversairePerd': return `Adversaire −${e.n}`;
+      case 'bonusVente': return `Vente +${e.n}`;
+      case 'orParNouvelleEtape': return `${piece(e.n)} par nouvelle étape`;
+      case 'choix': return e.res.map(iconeRes).join('/');
+      default: return '';
+    }
+  }
+
+  function gainImmHTML(g) {
+    const parts = [];
+    if (g.or) parts.push(`+${piece(g.or)}`);
+    if (g.bat) parts.push(guerre(g.bat));
+    if (g.pv) parts.push(pv(g.pv));
+    g.effets.forEach((e) => parts.push(`<span class="effet">${decrireEffet(e)}</span>`));
+    return parts.join(' ');
+  }
+
+  // Grande carte : la même face que sur le plateau, avec le modèle 3D animé par-dessus l'illustration.
+  function carteRendu(c) {
+    const anime = Modeles.aModele(c);
+    const z = Table3D.zoneModele;
+    const pct = (v) => `${(v * 100).toFixed(2)}%`;
+    const vivant = anime
+      ? `<canvas class="modele-vivant" style="left:${pct(z.x)};top:${pct(z.y)};width:${pct(z.l)};height:${pct(z.h)}"></canvas>`
+      : '';
+    // Le fanion de coût est retiré de la carte et affiché en grand au-dessus (voir deployerCout).
+    const cout = Table3D.imageCout(c);
+    const hauteur = 60;
+    const s = hauteur / cout.hauteur;
+    const e = cout.etoffe;
+    const largeur = cout.largeur * s;
+    const garde = cout.tringleLargeur * s; // tout ce qui est à gauche : la tringle
+    // La tringle est une image fixe ; l'étoffe est dans un masque qui s'élargit, avec le rouleau collé à son bord.
+    return `
+      <div class="cout-deploye-zone">
+        <div class="cout-deploye" style="width:${largeur}px;height:${hauteur}px;transform-origin:${cout.tringleX * s}px 50%"
+          data-tringle-x="${cout.tringleX * s}" data-tringle-l="${cout.tringleLongueur * s}" data-etoffe="${largeur - garde}">
+          <img class="tringle-seule" src="${cout.url}" alt="Coût" style="clip-path:inset(0 ${largeur - garde}px 0 0)">
+          <div class="masque" style="left:${garde}px;width:0">
+            <img src="${cout.url}" alt="" style="left:${-garde}px;width:${largeur}px">
+            <span class="rouleau" style="top:${e.haut * s - 2}px;height:${(e.bas - e.haut) * s + 4}px;
+              background:linear-gradient(90deg,${cout.couleurRouleau.join(',')})"></span>
+          </div>
+        </div>
+      </div>
+      <div class="carte-rendu"><img src="${Table3D.imageCarte(c, { sansModele: anime, sansCout: true })}" alt="${c.name}">${vivant}</div>`;
+  }
+
+  // Animation en deux temps :
+  // 1. la tringle dorée quitte sa place sous la bannière de la carte, pivote et glisse au-dessus de la carte ;
+  // 2. le bandeau se déroule depuis la tringle, de gauche à droite, avec un rouleau d'étoffe qui avance.
+  function deployerCout(m, c) {
+    const bande = $('.cout-deploye', m);
+    const carte = $('.carte-rendu', m);
+    if (!bande || !carte) return;
+    const masque = $('.masque', bande);
+    const rouleau = $('.rouleau', bande);
+    const etoffe = +bande.dataset.etoffe;
+    const tx = +bande.dataset.tringleX;
+    const tl = +bande.dataset.tringleL;
+
+    requestAnimationFrame(() => {
+      const rc = carte.getBoundingClientRect();
+      const rb = bande.getBoundingClientRect();
+      const t = Table3D.fanion(c).tringle;
+      // Centre de la tringle sur la carte, et sur le bandeau final (point d'ancrage de la rotation).
+      const dx = rc.left + t.x * rc.width - (rb.left + tx);
+      const dy = rc.top + t.y * rc.height - (rb.top + rb.height / 2);
+      const k = (t.l * rc.width) / tl;
+      const glisse = 520;
+      const deroule = 560;
+
+      bande.animate([
+        { transform: `translate(${dx}px, ${dy}px) rotate(90deg) scale(${k})` },
+        { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 24}px) rotate(35deg) scale(${(k + 1) / 2})`, offset: 0.55 },
+        { transform: 'none' },
+      ], { duration: glisse, easing: 'cubic-bezier(.45, 0, .2, 1)' });
+
+      // Le masque s'élargit depuis la tringle : l'étoffe et le rouleau (collé à son bord) sortent ensemble.
+      const temps = { duration: deroule, delay: glisse, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'both' };
+      masque.animate([{ width: '0px' }, { width: `${etoffe}px` }], temps);
+      rouleau.animate([{ opacity: 1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], temps);
+    });
+  }
+
+  function etapeHTML(e, i, faite) {
+    return `<div class="etape ${faite ? 'faite' : ''}"><b>${i + 1}</b> ${coutHTML(e.cout)} → ${gainImmHTML(e.gain)}</div>`;
+  }
+
+  // ---------- Rendu ----------
+
+  function render() {
+    const s = Jeu.etat();
+    const ev = s.evenements.slice();
+    s.evenements.length = 0;
+
+    renderStatut(s);
+    // Le joueur qui doit agir est assis côté caméra : la caméra fait le tour du plateau quand il change.
+    vue = s.phase === 'choixPremier' ? s.choisisseur : s.phase === 'fin' ? (vue ?? 0) : s.courant;
+    renderHud(s, vue, 'pres');
+    renderHud(s, 1 - vue, 'loin');
+    Table3D.sync(s, { devant: vue });
+    renderJournal(s);
+    renderModale(s);
+    ev.filter((e) => e.type === 'or').forEach((e) => flotter($('[data-or]', hudDe(e.joueur)), e.delta));
+  }
+
+  function renderStatut(s) {
+    const msg = {
+      draftMonuments: () => `${s.joueurs[s.courant].nom} choisit un monument`,
+      jeu: () => `Au tour de <b>${s.joueurs[s.courant].nom}</b>`,
+      decouverte: () => `${s.joueurs[s.courant].nom} choisit une découverte`,
+      choixPremier: () => `${s.joueurs[s.choisisseur].nom} choisit qui commence`,
+      fin: () => 'Partie terminée',
+    }[s.phase]();
+    $('#statut').innerHTML = `<span class="age">Âge ${AGES[s.age] || '—'}</span> ${msg}`;
+  }
+
+  // place : 'pres' (assis côté caméra, bandeau du bas) ou 'loin' (en face, bandeau du haut).
+  function renderHud(s, ji, place) {
+    const j = s.joueurs[ji];
+    const hud = $('#hud-' + place);
+    hud.dataset.joueur = ji;
+    hud.classList.toggle('active', s.courant === ji && (s.phase === 'jeu' || s.phase === 'decouverte'));
+
+    const prod = Jeu.production(j);
+    const fixe = RESSOURCES.filter((r) => prod.fixe[r])
+      .map((r) => `<span class="prod">${iconeRes(r)}×${prod.fixe[r]}</span>`).join('');
+    const choix = prod.choix.map((l) => `<span class="prod choix">${l.map(iconeRes).join('/')}</span>`).join('');
+    const prix = RESSOURCES.map((r) => `<span class="prix">${iconeRes(r)}${Jeu.prixAchat(ji, r)}</span>`).join('');
+
+    const sym = Jeu.symboles(j);
+    const sciences = Object.keys(SYMBOLES)
+      .map((k) => `<span class="sym ${sym[k] ? '' : 'absent'}">${science(k)}${sym[k] > 1 ? `<sub>${sym[k]}</sub>` : ''}</span>`).join('');
+    const decs = j.decouvertes.map((d) => `<span class="decouverte-mini" title="${d.texte}">${d.nom}</span>`).join('');
+
+    hud.innerHTML = `
+      <h2>${j.nom}</h2>
+      <span class="or" data-or title="Pièces">${piece(j.or)}</span>
+      <span class="bouclier" title="Boucliers de l'Âge">${icone('guerre', "Boucliers de l'Âge", '⚔')} ${j.boucliersAge}</span>
+      <span class="pv" title="Points estimés">${pv(Jeu.score(ji).total)}</span>
+      <span class="hud-groupe"><span class="label">Production</span>${fixe}${choix}${fixe || choix ? '' : '<span class="vide">aucune</span>'}</span>
+      <span class="hud-groupe"><span class="label">Achat</span>${prix}</span>
+      <span class="hud-groupe"><span class="label">Science</span>${sciences}${decs}</span>`;
+  }
+
+  function renderJournal(s) {
+    $('#journal').innerHTML = '<h3>Journal</h3>' + s.journal.slice(0, 60).map((l) => `<p>${l}</p>`).join('');
+  }
+
+  // ---------- Fenêtres de choix ----------
+
+  function ouvrirModale(html) {
+    const m = $('#modale');
+    m.innerHTML = `<div class="boite">${html}</div>`;
+    m.hidden = false;
+    return m;
+  }
+
+  function fermerModale() {
+    $('#modale').hidden = true;
+    $('#modale').innerHTML = '';
+  }
+
+  function renderModale(s) {
+    if (s.phase === 'draftMonuments') return modaleDraft(s);
+    if (s.phase === 'decouverte') return modaleDecouverte(s);
+    if (s.phase === 'choixPremier') return modalePremier(s);
+    if (s.phase === 'fin') return modaleFin(s);
+    if (s.phase === 'jeu' && selection) return modaleAction(s);
+    fermerModale();
+  }
+
+  function modaleDraft(s) {
+    const m = ouvrirModale(`
+      <h2>${s.joueurs[s.courant].nom} choisit un monument</h2>
+      <div class="choix-liste">${s.draft.offre.map((d, i) => `
+        <button class="tuile" data-i="${i}">
+          <b>${d.nom}</b>${d.etapes.map((e, k) => etapeHTML(e, k, false)).join('')}
+        </button>`).join('')}
+      </div>`);
+    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
+      Jeu.choisirMonument(+b.dataset.i);
+      render();
+    }));
+  }
+
+  function modaleDecouverte(s) {
+    const m = ouvrirModale(`
+      <h2>${s.joueurs[s.courant].nom} choisit une découverte</h2>
+      <div class="choix-liste">${s.decouvertesVisibles.map((d, i) => `
+        <button class="tuile" data-i="${i}"><b>${d.nom}</b><span>${d.texte}</span></button>`).join('')}
+      </div>`);
+    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
+      Jeu.choisirDecouverte(+b.dataset.i);
+      render();
+    }));
+  }
+
+  function modalePremier(s) {
+    const m = ouvrirModale(`
+      <h2>Âge ${AGES[s.age + 1]}</h2>
+      <p>${s.joueurs[s.choisisseur].nom} choisit qui commence.</p>
+      <div class="boutons">${s.joueurs.map((j, i) => `<button data-i="${i}">${j.nom}</button>`).join('')}</div>`);
+    m.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      Jeu.choisirPremier(+b.dataset.i);
+      render();
+    }));
+  }
+
+  function modaleFin(s) {
+    const { type, gagnant, scores } = s.fin;
+    const titre = gagnant === null ? 'Égalité !' : `${s.joueurs[gagnant].nom} l'emporte !`;
+    const sous = { militaire: 'Suprématie militaire', savoir: 'Suprématie du Savoir', civile: 'Victoire aux points' }[type];
+    const lignes = [
+      ['Militaire', 'militaire'], ['Trésor', 'tresor'], ['Monuments', 'monuments'], ['Bâtiments', 'batiments'],
+      ['Guildes', 'guildes'], ['Découvertes', 'decouvertes'], ['Total', 'total'],
+    ].map(([l, k]) => `<tr><td>${l}</td><td>${scores[0][k]}</td><td>${scores[1][k]}</td></tr>`).join('');
+    const m = ouvrirModale(`
+      <h2>${titre}</h2><p>${sous}</p>
+      <table class="scores"><tr><th></th><th>${s.joueurs[0].nom}</th><th>${s.joueurs[1].nom}</th></tr>${lignes}</table>
+      <div class="boutons"><button data-rejouer>Rejouer</button></div>`);
+    $('[data-rejouer]', m).addEventListener('click', nouvelle);
+  }
+
+  function libelleCout(c) {
+    if (c.gratuit) return `${iconeGratuit()} (chaînage)`;
+    if (!c.total) return iconeGratuit();
+    const detail = c.commerce ? ` dont ${c.commerce} d'achat à l'adversaire` : '';
+    return `${c.total} pièce(s)${detail}`;
+  }
+
+  function modaleAction(s) {
+    const { r, k } = selection;
+    const carte = s.allees[r][k].carte;
+    const ji = s.courant;
+    const j = s.joueurs[ji];
+    const cc = Jeu.calculerCout(ji, carte.cout, carte);
+    const options = [
+      `<button data-action="construire" ${cc.possible ? '' : 'disabled'}>
+        <b>Construire</b><span>${cc.possible ? libelleCout(cc) : `Trop cher (${cc.total} pièces)`}</span></button>`,
+      `<button data-action="vendre"><b>Vendre</b><span>+${Jeu.prixVente(ji)} pièces</span></button>`,
+    ];
+    j.monuments.forEach((m, mi) => {
+      const e = m.def.etapes[m.construites];
+      if (!e) return;
+      const c = Jeu.calculerCout(ji, e.cout);
+      options.push(`<button data-action="monument" data-mi="${mi}" ${c.possible ? '' : 'disabled'}>
+        <b>${m.def.nom} — étape ${m.construites + 1}</b>
+        <span>${c.possible ? libelleCout(c) : `Trop cher (${c.total} pièces)`} → ${gainImmHTML(e.gain)}</span></button>`);
+    });
+    const m = ouvrirModale(`
+      <div class="action">
+        <div class="action-carte">${carteRendu(carte)}</div>
+        <div class="action-options">
+          ${options.join('')}
+          <button class="annuler" data-annuler>Annuler</button>
+        </div>
+      </div>`);
+    const vivant = $('.modele-vivant', m);
+    if (vivant) Modeles.animer(vivant, carte);
+    deployerCout(m, carte);
+    m.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => executer(b.dataset.action, +b.dataset.mi)));
+    $('[data-annuler]', m).addEventListener('click', () => { selection = null; fermerModale(); });
+  }
+
+  function executer(action, mi) {
+    const s = Jeu.etat();
+    const { r, k } = selection;
+    const ji = s.courant;
+    const carte = s.allees[r][k].carte;
+    fermerModale();
+    selection = null;
+    // La table 3D anime elle-même le trajet de la carte ; une carte vendue file vers les pièces du vendeur.
+    if (action === 'vendre') Table3D.vente(carte.uid, ji);
+    Jeu.jouer(r, k, action, mi);
+    render();
+  }
+
+  // ---------- Animations ----------
+
+  function flotter(cible, delta) {
+    if (!cible) return;
+    const r = cible.getBoundingClientRect();
+    const f = elem(`<span class="flottant ${delta > 0 ? 'plus' : 'moins'}">${delta > 0 ? '+' : ''}${delta}</span>`);
+    Object.assign(f.style, { left: `${r.left + r.width / 2}px`, top: `${r.top}px` });
+    document.body.append(f);
+    f.animate([
+      { transform: 'translate(-50%, 0)', opacity: 1 },
+      { transform: 'translate(-50%, -36px)', opacity: 0 },
+    ], { duration: 1100, easing: 'ease-out' }).finished.then(() => f.remove());
+  }
+
+  // ---------- Debug ----------
+
+  // Joue automatiquement une décision : la carte accessible est construite si possible, sinon vendue.
+  function decisionAuto() {
+    const s = Jeu.etat();
+    if (s.phase === 'draftMonuments') return Jeu.choisirMonument(0);
+    if (s.phase === 'decouverte') return Jeu.choisirDecouverte(0);
+    if (s.phase === 'choixPremier') return Jeu.choisirPremier(s.choisisseur);
+    if (s.phase !== 'jeu') return false;
+    const acc = [];
+    s.allees.forEach((a, r) => {
+      if (!a.length) return;
+      acc.push([r, 0]);
+      if (a.length > 1) acc.push([r, a.length - 1]);
+    });
+    const [r, k] = acc[Math.floor(Math.random() * acc.length)];
+    const carte = s.allees[r][k].carte;
+    if (Jeu.calculerCout(s.courant, carte.cout, carte).possible) return Jeu.jouer(r, k, 'construire');
+    Table3D.vente(carte.uid, s.courant);
+    return Jeu.jouer(r, k, 'vendre');
+  }
+
+  function debug(action) {
+    const s = Jeu.etat();
+    selection = null;
+    if (action === 'or') {
+      s.joueurs[s.courant].or += 10;
+      s.evenements.push({ type: 'or', joueur: s.courant, delta: 10 });
+      render();
+      return;
+    }
+    const age = s.age;
+    let n = action === 'tour' ? 1 : action === 'tours5' ? 5 : Infinity;
+    let garde = 0;
+    while (n > 0 && Jeu.etat().phase !== 'fin' && garde++ < 300) {
+      const avant = Jeu.etat().phase;
+      decisionAuto();
+      if (avant === 'jeu') n--;
+      // « Âge suivant » s'arrête dès que le nouvel Âge commence.
+      if (action === 'age' && Jeu.etat().age !== age) break;
+    }
+    // Pas de pluie de « +2 / -3 » après des tours passés en accéléré.
+    Jeu.etat().evenements = Jeu.etat().evenements.filter((e) => e.type !== 'or');
+    render();
+  }
+
+  // ---------- Démarrage ----------
+
+  function nouvelle() {
+    selection = null;
+    Jeu.nouvellePartie(['Joueur 1', 'Joueur 2']);
+    render();
+  }
+
+  $('#btn-regles').addEventListener('click', () => $('#regles').showModal());
+  $('#btn-debug').addEventListener('click', () => { $('#debug').hidden = !$('#debug').hidden; });
+  document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug)));
+  $('#btn-journal').addEventListener('click', () => document.body.classList.toggle('journal-ouvert'));
+  $('#btn-nouvelle').addEventListener('click', () => {
+    if (confirm('Abandonner la partie en cours ?')) nouvelle();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && selection) { selection = null; fermerModale(); }
+  });
+
+  // Les icônes de ressource sont prêtes avant de dessiner la moindre carte.
+  Icones.charger().catch(() => {}).then(() => {
+    Table3D.init($('#scene'), {
+      onClic: (r, k) => {
+        if (Jeu.etat().phase !== 'jeu') return;
+        selection = { r, k };
+        renderModale(Jeu.etat());
+      },
+    });
+    nouvelle();
+  });
+})();

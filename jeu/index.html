@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cités rivales</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="entete">
+    <h1>Cités rivales</h1>
+    <div id="statut"></div>
+    <div class="entete-boutons">
+      <button id="btn-debug">Debug</button>
+      <button id="btn-journal">Journal</button>
+      <button id="btn-regles">Règles</button>
+      <button id="btn-nouvelle">Nouvelle partie</button>
+    </div>
+  </header>
+
+  <!-- Informations de l'adversaire (en haut) et du joueur assis devant la table (en bas) -->
+  <div id="hud-loin" class="hud"></div>
+
+  <!-- Le plateau en 3D. Clic droit maintenu : tourner autour du plateau. -->
+  <main id="scene">
+    <div id="aide-camera">Clic gauche : choisir une carte · Clic droit maintenu : tourner la caméra</div>
+  </main>
+
+  <div id="hud-pres" class="hud"></div>
+
+  <aside id="journal"></aside>
+
+  <!-- Outils de test : les tours passés ici sont joués automatiquement (construire si possible, sinon vendre). -->
+  <div id="debug" hidden>
+    <h3>Debug</h3>
+    <button data-debug="tour">Tour suivant</button>
+    <button data-debug="tours5">+5 tours</button>
+    <button data-debug="age">Âge suivant</button>
+    <button data-debug="or">+10 pièces</button>
+  </div>
+
+  <div id="modale" hidden></div>
+
+  <dialog id="regles">
+    <h2>Règles en bref</h2>
+    <p><b>But :</b> trois façons de gagner. <b>Armée</b> : le pion atteint la capitale adverse.
+      <b>Savoir</b> : posséder 3 découvertes. Sinon, <b>points</b> à la fin de l'Âge III.</p>
+    <p><b>Mise en place :</b> chacun reçoit 6 pièces et choisit 2 monuments (ordre J1, J2, J1, J2).</p>
+    <p><b>Le marché :</b> chaque Âge, 18 cartes en 3 allées de 6. Seules les cartes aux deux bouts d'une allée
+      peuvent être prises. Aux Âges II et III, certaines cartes sont cachées jusqu'à ce qu'elles arrivent au bout.</p>
+    <p><b>À ton tour</b>, prends une carte accessible et :</p>
+    <ul>
+      <li><b>Construis-la</b> en payant son coût (pièces à la banque, ressources produites ou achetées) ;</li>
+      <li><b>Vends-la</b> : 2 pièces + 1 par carte jaune de ta cité ;</li>
+      <li><b>Bâtis une étape de monument</b> : la carte est glissée sous le monument et tu payes le coût de l'étape (étapes dans l'ordre).</li>
+    </ul>
+    <p><b>Ressources :</b> elles ne se consomment pas. S'il t'en manque, achète-les
+      <b>à ton adversaire</b> : 2 pièces + 1 par exemplaire qu'il produit avec ses cartes marron et grises. Il encaisse les pièces.</p>
+    <p><b>Chaînage :</b> si tu possèdes une carte dont le lien ⛓ nomme la carte voulue, tu la construis gratuitement.</p>
+    <p><b>Science :</b> chaque paire de symboles identiques donne une découverte à choisir parmi celles visibles.</p>
+    <p><b>Fin d'Âge :</b> on compare les boucliers gagnés pendant l'Âge ; le pion avance de la différence vers la capitale du plus faible.
+      Franchir les cases 3 et 6 pille l'adversaire (−2 puis −5 pièces). Le joueur mené choisit qui commence l'Âge suivant.</p>
+    <p><b>Décompte :</b> militaire (2/5/10), 1 PV par 3 pièces, monuments, bâtiments, guildes, découvertes.
+      Égalité : le plus de PV bleus l'emporte.</p>
+    <form method="dialog"><button>Fermer</button></form>
+  </dialog>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="data.js"></script>
+  <script src="modeles.js"></script>
+  <script src="icones.js"></script>
+  <script src="engine.js"></script>
+  <script src="table3d.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
