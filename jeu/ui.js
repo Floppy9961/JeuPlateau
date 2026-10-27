@@ -430,9 +430,14 @@
     return Jeu.jouer(r, k, 'vendre');
   }
 
-  function debug(action, montant) {
+  function debug(action, montant, type) {
     const s = Jeu.etat();
     selection = null;
+    if (action === 'victoire') {
+      // « Fin de partie » : décompte des points, le gagnant est celui qui en a le plus.
+      if (Jeu.forcerVictoire(type, type === 'civile' ? null : s.courant)) render();
+      return;
+    }
     if (action === 'or' || action === 'fixerOr') {
       const j = s.joueurs[s.courant];
       const vise = action === 'or' ? j.or + montant : Math.floor(Number($('#debug-or').value) || 0);
@@ -471,6 +476,10 @@
     const noms = await livreDesNoms();
     const s = Jeu.nouvellePartie(noms);
     s.evenements.length = 0;
+    // Le panneau de test n'existe que pour la partie « tic » contre « tac ».
+    const testeurs = noms[0].toLowerCase() === 'tic' && noms[1].toLowerCase() === 'tac';
+    $('#btn-debug').hidden = !testeurs;
+    if (!testeurs) $('#debug').hidden = true;
     renderStatut(s);
     renderJournal(s);
     await Table3D.introPlateau();
@@ -669,7 +678,7 @@
   majBoutonSon();
   $('#btn-son').addEventListener('click', () => { Sons.basculer(); majBoutonSon(); });
   $('#btn-debug').addEventListener('click', () => { $('#debug').hidden = !$('#debug').hidden; });
-  document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n))));
+  document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n), b.dataset.type)));
   $('#debug-or').addEventListener('keydown', (e) => { if (e.key === 'Enter') debug('fixerOr'); });
   $('#btn-journal').addEventListener('click', () => document.body.classList.toggle('journal-ouvert'));
   $('#btn-nouvelle').addEventListener('click', () => {

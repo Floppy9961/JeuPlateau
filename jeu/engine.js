@@ -504,8 +504,15 @@ const Jeu = (() => {
     log(gagnant === null ? 'Égalité parfaite !' : `${nom(gagnant)} gagne par ${libelle} !`);
   }
 
+  // Outil de test : termine la partie tout de suite par le type de victoire voulu.
+  function forcerVictoire(type, gagnant) {
+    if (s.phase === 'fin') return false;
+    terminer(gagnant, type);
+    return true;
+  }
+
   return {
-    nouvellePartie, choisirMonument, jouer, choisirDecouverte, choisirPremier, choisirCarte, cartesAuChoix,
+    nouvellePartie, forcerVictoire, choisirMonument, jouer, choisirDecouverte, choisirPremier, choisirCarte, cartesAuChoix,
     etat: () => s,
     estAccessible, calculerCout, production, prixAchat, prixVente, estChainee, symboles, score,
     ORDRE_DRAFT, SEUIL_CAPITALE, PILLAGES,

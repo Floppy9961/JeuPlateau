@@ -11,7 +11,7 @@
     <h1>Cités rivales</h1>
     <div id="statut"></div>
     <div class="entete-boutons">
-      <button id="btn-debug">Debug</button>
+      <button id="btn-debug" hidden>Debug</button>
       <button id="btn-journal">Journal</button>
       <button id="btn-bibliotheque">Bibliothèque</button>
       <button id="btn-son" aria-pressed="false">Son : oui</button>
@@ -44,7 +44,7 @@
 
   <aside id="journal"></aside>
 
-  <!-- Outils de test : les tours passés ici sont joués automatiquement (construire si possible, sinon vendre). -->
+  <!-- Outils de test (seulement si J1 s'appelle « tic » et J2 « tac ») : les tours passés ici sont joués automatiquement (construire si possible, sinon vendre). -->
   <div id="debug" hidden>
     <h3>Debug</h3>
     <button data-debug="tour">Tour suivant</button>
@@ -60,6 +60,10 @@
       <input id="debug-or" type="number" min="0" value="50" aria-label="Montant d'or">
       <button data-debug="fixerOr">Fixer</button>
     </div>
+    <h3>Victoire du joueur actif</h3>
+    <button data-debug="victoire" data-type="civile">Fin de partie</button>
+    <button data-debug="victoire" data-type="militaire">Suprématie militaire</button>
+    <button data-debug="victoire" data-type="savoir">Suprématie scientifique</button>
   </div>
 
   <div id="modale" hidden></div>

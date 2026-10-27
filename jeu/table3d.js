@@ -4638,7 +4638,7 @@ const Table3D = (() => {
 
   const biblio = {
     actif: false, retour: false, k: 0,   // k : 0 à la table, 1 devant la cheminée
-    livres: [], ouvert: null, mouvement: false, tours: 0,
+    livres: [], ouvert: null, ouverture: false, mouvement: false, tours: 0,
     file: Promise.resolve(), survol: null, carte: null, cote: 0, lampe: null, surChangement: null,
   };
   const poses = { cheminee: { pos: V(), quat: new THREE.Quaternion() }, lecture: { pos: V(), quat: new THREE.Quaternion(), haut: V() } };
@@ -5396,7 +5396,10 @@ const Table3D = (() => {
     return anim(600, (t) => { l.ouv = 1 - douce(t); });
   };
 
+  // Une seule ouverture à la fois : les clics répétés pendant qu'un livre s'ouvre sont ignorés.
   function ouvrirLivre(id) {
+    if (biblio.ouverture) return Promise.resolve();
+    biblio.ouverture = true;
     return enchainer(() => {
       const l = biblio.livres.find((x) => x.def.id === id);
       const ancien = biblio.ouvert;
@@ -5411,7 +5414,7 @@ const Table3D = (() => {
         await Promise.all([ancien && retourTablette(ancien), attendre(ancien ? 380 : 0).then(() => volVersLecteur(l))]);
         await ouvrirCouverture(l);
       });
-    });
+    }).finally(() => { biblio.ouverture = false; });
   }
 
   async function rangerLivre() {
@@ -5493,7 +5496,8 @@ const Table3D = (() => {
     biblio.carte = null;
     biblio.cote = 0;
     const l = biblio.ouvert;
-    const cibles = biblio.retour ? [] : biblio.livres.filter((x) => x !== l && x.vol === 0).map((x) => x.g);
+    // Tant qu'un livre est ouvert (ou en train de s'ouvrir), ceux de la tablette ne se choisissent pas.
+    const cibles = biblio.retour || l || biblio.ouverture ? [] : biblio.livres.filter((x) => x.vol === 0).map((x) => x.g);
     const lisible = l && l.ouv >= 1 && !l.feuille.visible;
     if (lisible) cibles.push(l.pageD, l.pageG);
     const hit = raycaster.intersectObjects(cibles, true)[0];
@@ -5516,7 +5520,7 @@ const Table3D = (() => {
   }
 
   function clicBiblio() {
-    if (biblio.survol) ouvrirLivre(biblio.survol.def.id);
+    if (biblio.survol && !biblio.ouvert && !biblio.ouverture) ouvrirLivre(biblio.survol.def.id);
     else if (biblio.cote) tournerPage(biblio.cote);
   }
 
