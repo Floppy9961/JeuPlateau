@@ -1686,6 +1686,57 @@ const Table3D = (() => {
   // ---------- Décor autour du plateau ----------
 
   const flammes = [];
+
+  // Chandelles qui fondent au fil de la partie : p va de 0 (chandelle entière) à 1 (moignon), linéairement,
+  // sur la durée fixée par allumerBougies (durée moyenne d'une partie × 1,2).
+  const BOUGIE = { base: 0.3, h: 0.65, reste: 0.14 };   // bobèche, hauteur du fût entier, part du fût qui reste à la fin
+  const bougies = [];
+  const fonte = { debut: null, duree: 1, p: 0 };
+  const hauteurFut = (p) => 1 - (1 - BOUGIE.reste) * p;
+  const sommetBougie = (p) => BOUGIE.base + BOUGIE.h * hauteurFut(p);
+
+  function majBougie(b, p) {
+    const k = hauteurFut(p);
+    const sommet = sommetBougie(p);
+    b.fut.scale.y = k;
+    // Mèche et flamme suivent le creux du sommet ; la lumière reste au-dessus de la flamme.
+    const creux = BOUGIE.base + 0.62 * k;
+    b.meche.position.y = creux + 0.03;
+    b.flamme.position.y = creux + 0.05;
+    b.lumiere.position.y = creux + 0.23;
+    b.gouttes.forEach((c) => {
+      // Une coulure naît au sommet, s'allonge en un instant, puis le sommet qui descend la ravale par le haut.
+      const l = c.p0 < 0 ? c.l : c.l * clamp((p - c.p0) / 0.04, 0, 1);
+      const bas = c.haut - l;
+      const long = Math.min(c.haut, sommet - 0.008) - bas;
+      const visible = l > 0 && long > 0.004;
+      c.tige.visible = c.goutte.visible = visible;
+      if (!visible) return;
+      c.tige.position.y = bas + long / 2;
+      c.tige.scale.y = long;
+      c.goutte.position.y = bas;
+    });
+    // La cire fondue s'étale sur la bobèche.
+    b.flaque.scale.set(0.13 + 0.05 * p, 0.025 + 0.02 * p, 0.12 + 0.05 * p);
+  }
+
+  function majFonte(maintenant) {
+    if (fonte.debut === null) return;
+    const p = clamp((maintenant - fonte.debut) / fonte.duree, 0, 1);
+    if (Math.abs(p - fonte.p) < 2e-5 && p < 1) return;
+    fonte.p = p;
+    bougies.forEach((b) => majBougie(b, p));
+    if (p >= 1) fonte.debut = null;
+  }
+
+  // Chandelles neuves, qui fondent en `duree` ms ; figer : elles s'arrêtent là où elles en sont (fin de partie).
+  function allumerBougies(duree) {
+    fonte.debut = performance.now();
+    fonte.duree = Math.max(1, duree);
+    fonte.p = 0;
+    bougies.forEach((b) => majBougie(b, 0));
+  }
+  function figerBougies() { fonte.debut = null; }
   const anims = [];             // fonctions (t, dt) appelées à chaque image : feu, étincelles, poussière
   const matDecor = (color, o = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.8, ...o });
 
@@ -1730,17 +1781,32 @@ const Table3D = (() => {
     const anse = objet(new THREE.TorusGeometry(0.1, 0.022, 8, 16, Math.PI * 1.3), laiton, 0.44, 0.06, 0);
     anse.rotation.set(Math.PI / 2, 0, -Math.PI * 0.65);
     g.add(anse);
-    // Chandelle : sommet creusé par la flamme, cire qui a coulé sur la bobèche
+    // Chandelle : sommet creusé par la flamme, cire qui a coulé sur la bobèche.
+    // Le fût est tracé depuis sa base (bobèche, y = 0.3) : il fond en s'écrasant vers elle (voir majBougie).
     const cire = matLisse(0xf3e8cc, { roughness: 0.55, emissive: 0x402a10, emissiveIntensity: 0.25 });
-    g.add(objet(tour([[0, 0.3], [0.1, 0.3], [0.1, 0.92], [0.095, 0.95], [0.07, 0.94], [0.03, 0.925], [0, 0.92]], 20), cire));
-    [[0.1, 0.84, 0, 0.09], [0.09, 0.72, 2.2, 0.14], [0.1, 0.8, 4.1, 0.1], [0.098, 0.58, 1.2, 0.2]].forEach(([r, y, a, l]) => {
-      g.add(objet(new THREE.CylinderGeometry(0.016, 0.022, l, 8), cire, Math.cos(a) * r, y, Math.sin(a) * r));
-      g.add(objet(new THREE.SphereGeometry(0.022, 8, 6), cire, Math.cos(a) * r, y - l / 2, Math.sin(a) * r));
+    const fut = objet(tour([[0, 0], [0.1, 0], [0.1, 0.62], [0.095, 0.65], [0.07, 0.64], [0.03, 0.625], [0, 0.62]], 20), cire, 0, BOUGIE.base, 0);
+    g.add(fut);
+    // Coulures : celles déjà figées sur le fût, puis d'autres qui naissent au sommet à mesure que la bougie fond.
+    // Chacune descend le long du fût depuis `haut` ; le sommet qui s'abaisse la ravale.
+    const coulures = [[0.1, 0.885, 0, 0.09, -1], [0.09, 0.79, 2.2, 0.14, -1], [0.1, 0.85, 4.1, 0.1, -1], [0.098, 0.68, 1.2, 0.2, -1]];
+    for (let i = 0; i < 9; i++) {
+      const p0 = 0.04 + i * 0.105 + Math.random() * 0.04;
+      coulures.push([0.097 + Math.random() * 0.005, sommetBougie(p0) - 0.006, Math.random() * Math.PI * 2, 0.06 + Math.random() * 0.14, p0]);
+    }
+    const geoCoulure = new THREE.CylinderGeometry(0.016, 0.022, 1, 8);
+    const geoGoutte = new THREE.SphereGeometry(0.022, 8, 6);
+    const gouttes = coulures.map(([r, haut, a, l, p0]) => {
+      const tige = objet(geoCoulure, cire, Math.cos(a) * r, 0, Math.sin(a) * r);
+      const goutte = objet(geoGoutte, cire, Math.cos(a) * r, 0, Math.sin(a) * r);
+      g.add(tige, goutte);
+      // Une coulure ne descend pas plus bas que la bobèche.
+      return { tige, goutte, haut, l: Math.min(l, haut - BOUGIE.base - 0.02), p0 };
     });
     const flaque = objet(new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), cire, 0.03, 0.315, 0.02);
     flaque.scale.set(0.13, 0.025, 0.12);
     g.add(flaque);
-    g.add(objet(new THREE.CylinderGeometry(0.006, 0.008, 0.06, 5), matDecor(0x1a1410), 0, 0.95, 0));
+    const meche = objet(new THREE.CylinderGeometry(0.006, 0.008, 0.06, 5), matDecor(0x1a1410), 0, 0.95, 0);
+    g.add(meche);
     const flamme = new THREE.Group();
     const ext = new THREE.Mesh(tour([[0, 0], [0.04, 0.04], [0.045, 0.08], [0.03, 0.14], [0, 0.22]], 12),
       new THREE.MeshBasicMaterial({ color: 0xffa83e, transparent: true, opacity: 0.85 }));
@@ -1756,6 +1822,8 @@ const Table3D = (() => {
     lumiere.position.y = 1.15;
     g.add(lumiere);
     flammes.push({ flamme, lumiere, base, ph: Math.random() * 10 });
+    bougies.push({ fut, gouttes, flaque, meche, flamme, lumiere });
+    majBougie(bougies[bougies.length - 1], 0);
     return g;
   }
 
@@ -4018,7 +4086,7 @@ const Table3D = (() => {
     }, delai);
   }
 
-  // Table vide : plus de plateau, de tapis, de noms ni de pièces ; la caméra revient en vue globale côté joueur 1.
+  // Table vide : plus de plateau, de tapis, de noms, de pièces ni de bandeaux de production ; la caméra revient en vue globale côté joueur 1.
   function introPreparer() {
     verrou = true;
     glisse = null;
@@ -4031,6 +4099,18 @@ const Table3D = (() => {
     plaques.length = 0;
     pieces.forEach((g) => g && scene.remove(g));
     pieces.length = 0;
+    bandeaux.forEach((m) => {
+      if (!m) return;
+      scene.remove(m);
+      m.geometry.dispose();
+      m.material.map.dispose();
+      m.material.dispose();
+    });
+    bandeaux.length = 0;
+    // Chandelles neuves pour la nouvelle partie : elles ne fondront qu'une fois le jeu ouvert.
+    figerBougies();
+    fonte.p = 0;
+    bougies.forEach((b) => majBougie(b, 0));
     plateauGroupe.visible = false;
     TAPIS.forEach((t) => { derouler(t, 0); t.rouleau.visible = false; });
     piste.visible = false;
@@ -5298,6 +5378,7 @@ const Table3D = (() => {
     placerLivres(dt);
     if (biblio.k > 0) cameraBiblio();
 
+    majFonte(maintenant);
     // Flammes des bougies qui vacillent
     const tps = maintenant / 1000;
     flammes.forEach((f) => {
@@ -5359,6 +5440,7 @@ const Table3D = (() => {
   return {
     init, sync, vente, imageCarte, imageCarteComplete, imageCout, imageEffet,
     introPreparer, introPlateau, introBandeaux, introTapis, introDetails,
+    allumerBougies, figerBougies,
     verrouiller: (v) => { verrou = v; },
     // Position du fanion sur la carte, en fraction de la carte (pour l'animation de sortie).
     fanion: (c) => ({

@@ -11,6 +11,10 @@
   let selection = null; // { r, k } : carte du marché choisie
   let vue = null; // joueur assis côté caméra
   let enIntro = false; // animation de début de partie : aucune interaction avec le jeu
+  let partie = 0; // numéro de la partie en cours : une animation d'une partie abandonnée ne touche pas à la suivante
+  let finale = null; // fin de partie : null, puis 'animation' (victoire.js), puis 'scores'
+  let debutPartie = null; // instant où le premier tour s'ouvre
+  let debugUtilise = false; // tours joués en accéléré : la durée de la partie n'est pas représentative
 
   const hudDe = (ji) => $(`.hud[data-joueur="${ji}"]`);
 
@@ -257,7 +261,7 @@
     if (s.phase === 'decouverte') return modaleDecouverte(s);
     if (s.phase === 'defausseAdverse' || s.phase === 'construireDefausse') return modaleChoixCarte(s);
     if (s.phase === 'choixPremier') return modalePremier(s);
-    if (s.phase === 'fin') return modaleFin(s);
+    if (s.phase === 'fin') return finDePartie(s);
     if (s.phase === 'jeu' && selection) return modaleAction(s);
     fermerModale();
   }
@@ -322,6 +326,49 @@
       Jeu.choisirPremier(+b.dataset.i);
       render();
     }));
+  }
+
+  // Fin de partie : l'animation de la victoire, puis le tableau des scores.
+  function finDePartie(s) {
+    if (finale === 'scores') return modaleFin(s);
+    if (finale === 'animation') return;
+    finale = 'animation';
+    fermerModale();
+    Table3D.figerBougies();
+    if (debutPartie !== null && !debugUtilise) noterDuree(performance.now() - debutPartie);
+    const ici = partie;
+    const { type, gagnant } = s.fin;
+    Victoire.jouer(type, gagnant === null ? null : s.joueurs[gagnant].nom).then(() => {
+      if (ici !== partie) return;
+      finale = 'scores';
+      renderModale(Jeu.etat());
+    });
+  }
+
+  // ---------- Durée d'une partie (chandelles) ----------
+
+  // Sans partie mesurée, estimation : 60 tours (3 Âges × 20 cartes) d'environ 25 s, plus le choix des
+  // monuments (~1 min 30) et les trois fins d'Âge (~30 s chacune) : environ 27 minutes.
+  // Ensuite, moyenne des 10 dernières parties terminées sur ce navigateur.
+  const DUREE_ESTIMEE = 27 * 60e3;
+  const DUREE_MIN = 5 * 60e3; // en dessous, partie bâclée ou de test : ignorée
+  const CLE_DUREES = 'durees-parties';
+
+  function durees() {
+    try {
+      const l = JSON.parse(localStorage.getItem(CLE_DUREES) || '[]');
+      return Array.isArray(l) ? l.filter((d) => Number.isFinite(d) && d >= DUREE_MIN) : [];
+    } catch { return []; }
+  }
+
+  function dureeMoyenne() {
+    const l = durees();
+    return l.length ? l.reduce((a, b) => a + b, 0) / l.length : DUREE_ESTIMEE;
+  }
+
+  function noterDuree(ms) {
+    if (ms < DUREE_MIN) return;
+    try { localStorage.setItem(CLE_DUREES, JSON.stringify([...durees(), Math.round(ms)].slice(-10))); } catch { /* stockage indisponible */ }
   }
 
   function modaleFin(s) {
@@ -444,6 +491,7 @@
       return;
     }
     const age = s.age;
+    debugUtilise = true;
     let n = action === 'tour' ? 1 : action === 'tours5' ? 5 : Infinity;
     let garde = 0;
     while (n > 0 && Jeu.etat().phase !== 'fin' && garde++ < 300) {
@@ -464,6 +512,11 @@
   // 5. cartes, piste et pièces qui tombent en cascade ; 6. l'annonce du premier joueur. Le jeu s'ouvre ensuite.
   async function nouvelle() {
     selection = null;
+    partie++;
+    finale = null;
+    debutPartie = null;
+    debugUtilise = false;
+    Victoire.arreter();
     enIntro = true;
     document.body.classList.add('intro');
     fermerModale();
@@ -480,6 +533,9 @@
     await annoncer(s.joueurs[s.courant].nom);
     enIntro = false;
     document.body.classList.remove('intro');
+    // Les chandelles fondent pendant la partie : en 1,2 fois sa durée moyenne, elles sont consumées.
+    debutPartie = performance.now();
+    Table3D.allumerBougies(dureeMoyenne() * 1.2);
     Table3D.verrouiller(false);
     montrerVue('globale');
     render();
