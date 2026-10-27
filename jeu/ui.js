@@ -75,9 +75,9 @@
     switch (e.type) {
       case 'commerce': return `Achat ${e.res.map(iconeRes).join('')} à 1`;
       case 'orParCarte': return `${piece(e.n)} par carte ${coul(e.couleurs)}${e.cible === 'max' ? ' (cité la plus fournie)' : ''}`;
-      case 'orParEtape': return `${piece(e.n)} par étape de monument`;
+      case 'orParEtape': return `${piece(e.n)} par monument bâti`;
       case 'pvParCarte': return `${pv(e.n)} par carte ${coul(e.couleurs)}${{ moi: '', adv: ' adverse', deux: ' (2 cités)', max: ' (cité la plus fournie)' }[e.cible]}`;
-      case 'pvParEtape': return `${pv(e.n)} par étape de monument`;
+      case 'pvParEtape': return `${pv(e.n)} par monument bâti`;
       case 'pvParDecouverte': return `${pv(e.n)} par découverte`;
       case 'pvParOr': return `${pv(1)} par ${e.par} pièces`;
       case 'reductionCommerce': return 'Achats −1';
@@ -85,7 +85,7 @@
       case 'decouverte': return 'Découverte';
       case 'adversairePerd': return `Adversaire −${e.n}`;
       case 'bonusVente': return `Vente +${e.n}`;
-      case 'orParNouvelleEtape': return `${piece(e.n)} par nouvelle étape`;
+      case 'orParNouvelleEtape': return `${piece(e.n)} par nouveau monument`;
       case 'choix': return e.res.map(iconeRes).join('/');
       default: return '';
     }
@@ -168,8 +168,8 @@
     });
   }
 
-  function etapeHTML(e, i, faite) {
-    return `<div class="etape ${faite ? 'faite' : ''}"><b>${i + 1}</b> ${coutHTML(e.cout)} → ${gainImmHTML(e.gain)}</div>`;
+  function etapeHTML(e) {
+    return `<div class="etape">${coutHTML(e.cout)} → ${gainImmHTML(e.gain)}</div>`;
   }
 
   // ---------- Rendu ----------
@@ -265,9 +265,11 @@
   function modaleDraft(s) {
     const m = ouvrirModale(`
       <h2>${s.joueurs[s.courant].nom} choisit un monument</h2>
+      <p>Manche ${s.draft.pioche.length ? 1 : 2} sur 2 — le dernier monument de la manche revient
+        à ${s.joueurs[Jeu.ORDRE_DRAFT[s.draft.pos + s.draft.offre.length - 1]].nom}.</p>
       <div class="choix-liste">${s.draft.offre.map((d, i) => `
         <button class="tuile" data-i="${i}">
-          ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e, k) => etapeHTML(e, k, false)).join('')}
+          ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e) => etapeHTML(e)).join('')}
         </button>`).join('')}
       </div>`);
     m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
@@ -341,7 +343,7 @@
       if (!e) return;
       const c = Jeu.calculerCout(ji, e.cout);
       options.push(`<button data-action="monument" data-mi="${mi}" ${c.possible ? '' : 'disabled'}>
-        <b>${m.def.nom} — étape ${m.construites + 1}</b>
+        <b>Bâtir ${m.def.nom}</b>
         <span>${c.possible ? libelleCout(c) : libelleImpossible(c)} → ${gainImmHTML(e.gain)}</span></button>`);
     });
     const m = ouvrirModale(`

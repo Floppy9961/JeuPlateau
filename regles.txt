@@ -4,8 +4,12 @@ RÈGLES DU JEU
 MISE EN PLACE
 -------------
 - Jeu à 2 joueurs. Chacun commence avec 7 pièces.
-- Choix des monuments : 4 monuments sont tirés au hasard. Les joueurs en
-  prennent un chacun leur tour (J1, J2, J1, J2), donc 2 monuments par joueur.
+- Choix des monuments, en 2 manches :
+    1. On tire 4 monuments. J1 en prend 1, J2 en prend 2, et J1 reçoit
+       le dernier.
+    2. On tire 4 autres monuments et on fait l'inverse : J2 en prend 1,
+       J1 en prend 2, et J2 reçoit le dernier.
+  Chaque joueur a donc 4 monuments.
 - Le marché de l'Âge I est posé face cachée pendant ce choix, puis révélé.
   Le joueur 1 commence l'Âge I.
 - On retourne 4 découvertes visibles. Les autres forment une pioche.
@@ -28,9 +32,9 @@ LE TOUR : PRENDRE UNE CARTE ET CHOISIR UNE ACTION
 1. Construire la carte : on paie son coût et elle rejoint sa cité.
 2. Vendre la carte : on gagne 2 pièces, plus 1 par carte jaune possédée
    (plus les bonus). La carte est défaussée.
-3. Bâtir une étape de monument : on glisse la carte sous un de ses
-   monuments et on paie le coût de l'étape suivante. Chaque monument a
-   3 étapes, à construire dans l'ordre. Le gain est immédiat.
+3. Bâtir un monument : on glisse la carte sous un de ses monuments pas
+   encore bâtis et on paie son coût. Le monument est achevé d'un coup et
+   son gain est immédiat.
 
 Ensuite, c'est au tour de l'adversaire, sauf si un effet « rejouer »
 s'applique.
@@ -52,7 +56,7 @@ PAYER UN COÛT
       (production fixe).
     * Une carte de commerce (comptoirs, Port fluvial) fixe le prix à 1
       pour la ressource concernée.
-    * Routes et le Bazar éternel (étape 2) réduisent le prix de 1, sans
+    * Routes et le Bazar éternel réduisent le prix de 1, sans
       descendre sous 1.
 - Les coûts en pièces se paient à la banque.
 - Chaînage : si une carte de sa cité indique le nom d'une autre carte,
@@ -78,8 +82,7 @@ SCIENCE ET DÉCOUVERTES
 - Chaque paire de symboles identiques (2e, 4e... du même symbole) donne une
   découverte. On la choisit parmi les 4 visibles, puis on en retourne une
   nouvelle depuis la pioche.
-- Les étapes 2 de la Grande bibliothèque et de la Tour astronomique donnent
-  aussi une découverte.
+- La Grande bibliothèque donne aussi une découverte.
 
 Les 8 découvertes :
   Irrigation      : produit 1 bois, argile ou pierre au choix.
@@ -88,7 +91,7 @@ Les 8 découvertes :
   Bronze          : +2 boucliers pour l'Âge en cours.
   Astronomie      : 3 PV, et on rejoue.
   Routes          : chaque ressource achetée coûte 1 de moins (minimum 1).
-  Mécanique       : +2 pièces à chaque nouvelle étape de monument.
+  Mécanique       : +3 pièces à chaque nouveau monument bâti.
   Démocratie      : 6 PV.
 
 
@@ -113,17 +116,17 @@ d'égalité sur la piste, c'est le dernier joueur à avoir joué qui choisit.
 
 LES MONUMENTS
 -------------
-Chaque monument a 3 étapes, avec des gains immédiats : or, PV, boucliers,
-rejouer, découverte, ou l'adversaire perd 3 pièces.
+Chaque monument se bâtit en une seule fois, avec un gain immédiat.
 
-  Phare des marées    : or, puis PV ; l'étape 3 fait rejouer.
-  Forteresse du col   : boucliers.
-  Grande bibliothèque : PV ; l'étape 2 donne une découverte.
-  Jardins flottants   : beaucoup de PV (2 / 4 / 7).
-  Colosse de bronze   : boucliers, or et PV.
-  Bazar éternel       : 5 pièces, puis réduction de commerce.
-  Nécropole           : l'adversaire perd 3 pièces, puis PV (1 / 3 / 7).
-  Tour astronomique   : rejouer, puis découverte.
+  Monument            Coût                          Gain
+  Phare des marées    pierre, bois, verre           4 pièces, rejouer
+  Forteresse du col   2 pierre, argile, verre       2 boucliers, 3 PV
+  Grande bibliothèque 2 papyrus, bois, verre        2 PV, une découverte
+  Jardins flottants   2 argile, bois, papyrus       6 PV
+  Colosse de bronze   3 argile, verre               1 bouclier, 3 pièces, 3 PV
+  Bazar éternel       bois, verre, papyrus          4 pièces, réduction de commerce
+  Nécropole           2 pierre, argile, papyrus     4 PV, l'adversaire perd 3 pièces
+  Tour astronomique   2 verre, pierre, papyrus      3 PV, rejouer
 
 
 FIN DE PARTIE : 3 FAÇONS DE GAGNER
@@ -135,7 +138,7 @@ FIN DE PARTIE : 3 FAÇONS DE GAGNER
     * Militaire : 2 / 5 / 10 PV si le pion est à 1+ / 3+ / 6+ cases chez
       l'adversaire.
     * Trésor : 1 PV par 3 pièces.
-    * PV des cartes, des étapes de monuments, des guildes et des
+    * PV des cartes, des monuments, des guildes et des
       découvertes.
     * En cas d'égalité, on départage avec les PV des cartes bleues. S'il y
       a encore égalité, c'est une égalité parfaite.
@@ -143,5 +146,5 @@ FIN DE PARTIE : 3 FAÇONS DE GAGNER
 
 POINTS À VÉRIFIER
 -----------------
-- Le nombre total d'étapes de monument n'est pas limité : les 2 joueurs
-  peuvent construire les 6 étapes de leurs monuments.
+- Le nombre de monuments bâtis n'est pas limité : les 2 joueurs peuvent
+  bâtir leurs 4 monuments.

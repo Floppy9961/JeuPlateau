@@ -347,9 +347,9 @@ const Table3D = (() => {
     switch (e.type) {
       case 'commerce': return `Achat ${res(e.res)} à 1`;
       case 'orParCarte': return `+${e.n} or par carte ${coul(e.couleurs)}${e.cible === 'max' ? ' (cité la plus fournie)' : ''}`;
-      case 'orParEtape': return `+${e.n} or par étape de monument`;
+      case 'orParEtape': return `+${e.n} or par monument bâti`;
       case 'pvParCarte': return `${e.n}★ par carte ${coul(e.couleurs)}${{ moi: '', adv: ' adverse', deux: ' (2 cités)', max: ' (cité la plus fournie)' }[e.cible]}`;
-      case 'pvParEtape': return `${e.n}★ par étape de monument`;
+      case 'pvParEtape': return `${e.n}★ par monument bâti`;
       case 'pvParDecouverte': return `${e.n}★ par découverte`;
       case 'pvParOr': return `1★ par ${e.par} pièces`;
       case 'reductionCommerce': return 'Achats −1';
@@ -357,7 +357,7 @@ const Table3D = (() => {
       case 'decouverte': return 'Découverte';
       case 'adversairePerd': return `Adversaire −${e.n} or`;
       case 'bonusVente': return `Vente +${e.n}`;
-      case 'orParNouvelleEtape': return `+${e.n} or par étape`;
+      case 'orParNouvelleEtape': return `+${e.n} or par monument`;
       case 'choix': return res(e.res);
       default: return '';
     }
@@ -370,8 +370,8 @@ const Table3D = (() => {
       if (out.length) out.push(txt('·', '#6b5a45'));
       if (e.type === 'commerce') out.push(...e.res.map((r) => ({ k: 'res', r })), txt('→', '#6b5a45'), { k: 'piece', n: 1 });
       else if (e.type === 'choix') e.res.forEach((r, i) => { if (i) out.push(txt('/')); out.push({ k: 'res', r }); });
-      else if (e.type === 'orParCarte' || e.type === 'orParEtape' || e.type === 'orParNouvelleEtape') out.push({ k: 'piece', n: e.n }, txt(e.type === 'orParCarte' ? '/carte' : '/étape', '#3a2e22', 17));
-      else if (e.type === 'pvParCarte' || e.type === 'pvParEtape' || e.type === 'pvParDecouverte') out.push(jetonPV(e.n), txt(e.type === 'pvParCarte' ? '/carte' : e.type === 'pvParEtape' ? '/étape' : '/découv.', '#3a2e22', 17));
+      else if (e.type === 'orParCarte' || e.type === 'orParEtape' || e.type === 'orParNouvelleEtape') out.push({ k: 'piece', n: e.n }, txt(e.type === 'orParCarte' ? '/carte' : '/monum.', '#3a2e22', 17));
+      else if (e.type === 'pvParCarte' || e.type === 'pvParEtape' || e.type === 'pvParDecouverte') out.push(jetonPV(e.n), txt(e.type === 'pvParCarte' ? '/carte' : e.type === 'pvParEtape' ? '/monum.' : '/découv.', '#3a2e22', 17));
       else out.push(jetonEffet(e) || txt(texteEffet(e), '#3a2e22', 17));
     });
     return out;
@@ -1155,9 +1155,10 @@ const Table3D = (() => {
 
   function peindreMonument(ctx, m) {
     ctx.clearRect(0, 0, 384, 260);
-    ctx.fillStyle = m.construites === 3 ? '#c9971f' : '#9c7a3e';
+    const acheve = m.construites >= m.def.etapes.length;
+    ctx.fillStyle = acheve ? '#c9971f' : '#9c7a3e';
     ctx.beginPath(); ctx.roundRect(0, 0, 384, 260, 16); ctx.fill();
-    ctx.fillStyle = m.construites === 3 ? '#f6e7b8' : '#e9dcc0';
+    ctx.fillStyle = acheve ? '#f6e7b8' : '#e9dcc0';
     ctx.beginPath(); ctx.roundRect(8, 8, 368, 244, 11); ctx.fill();
     ctx.fillStyle = '#2a2118';
     ctx.font = `bold 30px ${POLICE}`;
@@ -1165,8 +1166,9 @@ const Table3D = (() => {
     ctx.textBaseline = 'middle';
     ctx.fillText(m.def.nom, 192, 42);
     // Losanges d'étapes
-    for (let i = 0; i < 3; i++) {
-      const cx = 162 + i * 30;
+    const n = m.def.etapes.length;
+    for (let i = 0; i < n; i++) {
+      const cx = 192 + (i - (n - 1) / 2) * 30;
       ctx.save();
       ctx.translate(cx, 80);
       ctx.rotate(Math.PI / 4);
@@ -1186,7 +1188,7 @@ const Table3D = (() => {
     }
     ctx.font = `bold 20px ${POLICE}`;
     ctx.fillStyle = '#6a5a44';
-    ctx.fillText(`Étape ${m.construites + 1}`, 192, 118);
+    ctx.fillText(n > 1 ? `Étape ${m.construites + 1}` : 'À bâtir', 192, 118);
     dessinerJetons(ctx, jetonsCout(e.cout), 192, 140, 32);
     const gains = [];
     if (e.gain.or) gains.push(txt('+'), { k: 'piece', n: e.gain.or });
@@ -2870,8 +2872,8 @@ const Table3D = (() => {
 
   // Tapis de feutrine sous les zones du plateau. Chacun se déroule dans le sens indiqué (axe et sens).
   const TAPIS = [
-    { x: 0.05, z: 4.25, l: 9.2, p: 2.8, couleur: '#1e3452', axe: 'x', sens: 1 },    // cité du joueur 1 (bleu)
-    { x: -0.05, z: -4.25, l: 9.2, p: 2.8, couleur: '#4c1f25', axe: 'x', sens: -1 }, // cité du joueur 2 (rouge)
+    { x: 0.05, z: 4.25, l: 10.4, p: 2.8, couleur: '#1e3452', axe: 'x', sens: 1 },    // cité du joueur 1 (bleu)
+    { x: -0.05, z: -4.25, l: 10.4, p: 2.8, couleur: '#4c1f25', axe: 'x', sens: -1 }, // cité du joueur 2 (rouge)
     { x: 0, z: 0, l: 5.1, p: 3.5, couleur: '#1f4a35', axe: 'x', sens: 1 },          // marché
     { x: 3.55, z: 0, l: 1.25, p: 3.5, couleur: '#22463f', axe: 'z', sens: 1 },      // découvertes
     { x: -4.6, z: 0, l: 0.72, p: 5.1, couleur: '#2b1a10', axe: 'z', sens: -1 },     // rainure de la piste militaire
@@ -3627,7 +3629,7 @@ const Table3D = (() => {
 
   // Zone des bâtiments dans la cité (repère du joueur 1 ; celle du joueur 2 est en miroir).
   // À gauche des pièces, à droite des monuments et découvertes.
-  const GRILLE = { x0: -3.4, x1: 1.25, z0: 2.95, z1: 5.5, pasMax: 0.85 };
+  const GRILLE = { x0: -3.4, x1: 1.1, z0: 2.95, z1: 5.5, pasMax: 0.85 };
 
   // Les bâtiments s'enchaînent ligne par ligne, avec un petit espace entre deux couleurs.
   // Une couleur n'est jamais coupée en deux : si elle ne tient pas au bout de la ligne, elle passe
@@ -3789,12 +3791,13 @@ const Table3D = (() => {
 
       // Monuments : le modèle 3D côté marché, la tuile de l'étape suivante devant lui, côté joueur.
       j.monuments.forEach((m, mi) => {
-        const x = 2.2 + mi * 1.4;
+        // 4 monuments côte à côte, entre la cité et le bord du tapis.
+        const x = 1.75 + mi * 1.0;
         const z = 4.15;
         const modele = obtenir(`monmod|${ji}|${mi}`, () => {
           const g = new THREE.Group();
           const interieur = Modeles.monument(m.def);
-          interieur.scale.setScalar(1.34 / Modeles.MONUMENT.l);
+          interieur.scale.setScalar(0.98 / Modeles.MONUMENT.l);
           g.add(interieur);
           g.userData.monument = interieur;
           return g;
@@ -3804,15 +3807,16 @@ const Table3D = (() => {
             modele.pop = 1;
             Sons.jouer('achat');
             // Dernière étape bâtie : petit feu d'artifice au-dessus du monument, une fois qu'il est retombé.
-            if (m.construites === m.def.etapes.length) feuArtifice(P(x, 0, 3.2), 450);
+            if (m.construites === m.def.etapes.length) feuArtifice(P(x, 0, 3.35), 450);
           }
           modele.obj.userData.construites = m.construites;
-          modele.obj.userData.monument.userData.majEtapes(m.construites);
+          // Le modèle a ses propres parties : un monument achevé les montre toutes.
+          modele.obj.userData.monument.userData.majEtapes(m.construites >= m.def.etapes.length ? Infinity : m.construites);
         }
-        placer(modele, P(x, 0, 3.2), rot, 0, modele.cible ? {} : { chute: 2 });
+        placer(modele, P(x, 0, 3.35), rot, 0, modele.cible ? {} : { chute: 2 });
         const t = obtenir(`mon|${ji}|${mi}`, () => {
           const [cv, ctx] = toile(384, 260);
-          const g = entiteTuile(1.28, 0.86, texture(cv));
+          const g = entiteTuile(0.96, 0.645, texture(cv));
           g.userData.ctx = ctx;
           return g;
         });
@@ -3829,7 +3833,7 @@ const Table3D = (() => {
         // Cartes glissées sous la tuile, qui dépassent vers le joueur
         m.cartes.forEach((c, i) => {
           const e = obtenir(c.uid, () => entiteCarte(c, AGE_NUM[c.age]));
-          placer(e, P(x - 0.34 + i * 0.34, CARTE.e / 2, z + 0.36), rot, Math.PI);
+          placer(e, P(x + (i - (m.cartes.length - 1) / 2) * 0.34, CARTE.e / 2, z + 0.3), rot, Math.PI);
           e.marche = null;
           majApparence(e, false, null, false);
         });
