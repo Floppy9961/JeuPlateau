@@ -467,3 +467,136 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   #entete h1 { font-size: 16px; }
   .action { flex-direction: column; align-items: center; }
 }
+
+/* ---------- Début de partie ---------- */
+
+/* Pendant l'animation, rien n'est cliquable et les bandeaux d'informations attendent. */
+body.intro .hud { opacity: 0; }
+body.intro .entete-boutons, body.intro #vues, body.intro #debug { opacity: .35; pointer-events: none; }
+body.intro #aide-camera { opacity: 0; }
+.hud { transition: box-shadow .3s, opacity .6s; }
+.entete-boutons, #aide-camera { transition: opacity .6s; }
+
+/* Le livre des noms : deux pages et une couverture qui pivote autour du dos. */
+#livre {
+  --page-l: min(340px, 44vw);
+  --page-h: calc(var(--page-l) * 1.36);
+  position: fixed; inset: 0; z-index: 200;
+  display: grid; place-items: center;
+  background: rgba(8, 6, 4, .55);
+  perspective: 1800px;
+  animation: fondu .5s ease-out;
+}
+.livre-corps {
+  position: relative;
+  width: calc(var(--page-l) * 2);
+  height: var(--page-h);
+  transform-style: preserve-3d;
+}
+.page, .volet, .face {
+  position: absolute; top: 0;
+  width: var(--page-l); height: 100%;
+}
+.page-droite { left: var(--page-l); border-radius: 0 10px 10px 0; }
+.volet {
+  left: var(--page-l);
+  transform-origin: left center;
+  transform-style: preserve-3d;
+}
+.face { left: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.couverture { transform: translateZ(1px); }
+.page-gauche { transform: rotateY(180deg) translateZ(1px); border-radius: 10px 0 0 10px; }
+
+.page {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(255, 250, 235, .55), transparent 70%),
+    linear-gradient(#f3e6c8, #e8d6ae);
+  color: #3a2814;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .55);
+  display: flex; align-items: center; justify-content: center;
+}
+/* Ombre du pli au milieu du livre et tranche des feuillets */
+.page-droite {
+  background:
+    linear-gradient(90deg, rgba(60, 35, 10, .35), rgba(60, 35, 10, 0) 14%),
+    radial-gradient(ellipse at 50% 45%, rgba(255, 250, 235, .55), transparent 70%),
+    linear-gradient(#f3e6c8, #e8d6ae);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .55), 3px 3px 0 #d8c49a, 6px 6px 0 #c9b282, 8px 9px 0 #5a2a1c;
+}
+.page-gauche {
+  background:
+    linear-gradient(270deg, rgba(60, 35, 10, .35), rgba(60, 35, 10, 0) 14%),
+    radial-gradient(ellipse at 50% 45%, rgba(255, 250, 235, .55), transparent 70%),
+    linear-gradient(#f3e6c8, #e8d6ae);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .55), -3px 3px 0 #d8c49a, -6px 6px 0 #c9b282, -8px 9px 0 #5a2a1c;
+}
+.page-contenu {
+  width: 82%;
+  display: flex; flex-direction: column; gap: 14px;
+  font-family: Georgia, "Palatino Linotype", serif;
+  opacity: .55; transition: opacity .4s;
+}
+.page.active .page-contenu, .page.signee .page-contenu { opacity: 1; }
+.page-contenu h2 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .02em; }
+.case-nom { display: flex; align-items: center; gap: 8px; }
+.case-nom input {
+  flex: 1; min-width: 0;
+  font: italic 24px Georgia, "Palatino Linotype", serif;
+  color: #1f2a5a;
+  padding: 8px 10px;
+  background: rgba(255, 252, 240, .6);
+  border: 2px solid #9c7a3e;
+  border-radius: 6px;
+  outline: none;
+  caret-color: #1f2a5a;
+}
+.page.active .case-nom input { border-color: #c9973e; box-shadow: 0 0 0 3px rgba(227, 179, 65, .35), inset 0 1px 3px rgba(0, 0, 0, .15); }
+.page.signee .case-nom input { background: transparent; border-color: transparent; border-bottom-color: #9c7a3e; border-radius: 0; }
+.case-nom input:disabled { background: rgba(255, 252, 240, .3); }
+.coche {
+  width: 44px; height: 44px; padding: 0; flex: none;
+  border-radius: 50%;
+  font-size: 22px; font-weight: 900; color: #fff;
+  background: radial-gradient(circle at 35% 35%, #5fbf7a, #23703b);
+  border: 2px solid #1b5a2e;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .35);
+}
+.coche:hover:not(:disabled) { background: radial-gradient(circle at 35% 35%, #74d48e, #2a8246); transform: scale(1.06); }
+.page.signee .coche { opacity: 1; background: radial-gradient(circle at 35% 35%, #d65a4a, #8a2218); border-color: #6a1810; }
+.consigne { margin: 0; font-size: 13px; font-style: italic; color: #7a6040; visibility: hidden; }
+.page.active .consigne { visibility: visible; }
+
+.couverture {
+  border-radius: 4px 12px 12px 4px;
+  background:
+    radial-gradient(ellipse at 40% 35%, rgba(255, 255, 255, .1), transparent 60%),
+    repeating-linear-gradient(45deg, rgba(0, 0, 0, .05) 0 2px, transparent 2px 5px),
+    linear-gradient(135deg, #7a2a22, #4a1612);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .6), inset 0 0 0 10px #4a1612, inset 0 0 0 13px #d9b25a, inset 0 0 0 16px #4a1612, inset 0 0 0 17px #d9b25a;
+  display: grid; place-items: center;
+}
+.titre-couverture {
+  display: flex; flex-direction: column; align-items: center;
+  font: 700 46px/1.05 Georgia, "Palatino Linotype", serif;
+  letter-spacing: .06em; text-transform: uppercase;
+  color: #e9c56e;
+  text-shadow: 0 2px 0 #3a120e, 0 0 12px rgba(233, 197, 110, .35);
+}
+.titre-couverture span:last-child { font-size: 34px; }
+
+/* « <nom> COMMENCE » */
+.annonce {
+  position: fixed; left: 50%; top: 50%; z-index: 210;
+  display: flex; flex-direction: column; align-items: center;
+  pointer-events: none;
+  font-family: Georgia, "Palatino Linotype", serif;
+  text-align: center;
+  white-space: nowrap;
+}
+.annonce-nom, .annonce-mot {
+  font-weight: 900;
+  color: #f6d47c;
+  text-shadow: 0 3px 0 #7a4f12, 0 6px 18px rgba(0, 0, 0, .8), 0 0 40px rgba(240, 195, 106, .5);
+}
+.annonce-nom { font-size: clamp(44px, 9vw, 110px); line-height: 1; }
+.annonce-mot { font-size: clamp(28px, 5vw, 60px); letter-spacing: .25em; text-transform: uppercase; }
