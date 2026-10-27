@@ -29,7 +29,17 @@ const Table3D = (() => {
   let avant = performance.now();
   let pion, jetons = [], pieces = [];
 
-  const cam = { az: 0, pol: POLAIRE };
+  // Points de vue, dans le repère du joueur assis devant (+z vers lui) : le joueur 2 voit la même chose en miroir.
+  // zone : rectangle [x0, x1, z0, z1] du plateau qui doit tenir à l'écran ; vise : point regardé (z), sinon le centre de la zone.
+  const VUES = [
+    { id: 'joueur', nom: 'Ma cité', pol: 0.72, zone: [-4.75, 4.75, 2.55, 5.75] },
+    { id: 'centre', nom: 'Marché', pol: 0.62, zone: [-2.75, 4.3, -1.95, 1.95] },
+    { id: 'adversaire', nom: 'Cité adverse', pol: 0.62, zone: [-4.75, 4.75, -5.75, -2.55] },
+    { id: 'globale', nom: 'Vue globale', pol: POLAIRE, zone: [-5.8, 5.8, -6.6, 6.6], vise: 0.6 },
+  ];
+  let vue = VUES.length - 1;
+
+  const cam = { az: 0, pol: POLAIRE, R: 14, vise: V() };
   const voulu = { az: 0, dAz: 0, dPol: 0 };
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1213,6 +1223,8 @@ const Table3D = (() => {
     construirePlateau();
     construirePiste();
     surRedimension();
+    cam.R = VUES[vue].R;
+    cam.vise.copy(viseVue(VUES[vue]));
     new ResizeObserver(surRedimension).observe(el);
     brancherSouris(renderer.domElement);
     requestAnimationFrame(boucle);
@@ -1827,10 +1839,22 @@ const Table3D = (() => {
     calculerRayon();
   }
 
-  const polaireBase = () => (camera.aspect < 1 ? POLAIRE - 0.3 : POLAIRE);
+  // Écran en hauteur : vue plus plongeante pour que le plateau occupe la place.
+  const polaireBase = (v = VUES[vue]) => Math.max(POL_MIN, camera.aspect < 1 ? v.pol - 0.3 : v.pol);
 
-  function placerCamera(c, az, pol, R) {
-    const vise = V(Math.sin(az) * 0.6, 0, Math.cos(az) * 0.6);
+  // Point regardé par une vue, dans le repère du joueur.
+  function viseVue(v) {
+    const [x0, x1, z0, z1] = v.zone;
+    return V((x0 + x1) / 2, 0, v.vise ?? (z0 + z1) / 2);
+  }
+
+  function changerVue(i) {
+    vue = (i + VUES.length) % VUES.length;
+    if (!glisse) { voulu.dAz = 0; voulu.dPol = 0; }
+    return VUES[vue].id;
+  }
+
+  function placerCamera(c, az, pol, R, vise) {
     c.position.set(
       vise.x + R * Math.sin(pol) * Math.sin(az),
       R * Math.cos(pol),
@@ -1839,17 +1863,21 @@ const Table3D = (() => {
     c.lookAt(vise);
   }
 
-  // Distance de la caméra pour que les quatre coins du plateau tiennent dans l'écran (recherche par dichotomie).
-  let rayonBase = 14;
+  // Pour chaque vue, distance de la caméra qui fait tenir les quatre coins de sa zone dans l'écran (dichotomie).
   function calculerRayon() {
+    VUES.forEach((v) => { v.R = rayonPour(v); });
+  }
+
+  function rayonPour(v) {
     const test = camera.clone();
-    const coins = [];
-    [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => coins.push(V(sx * 5.8, 0.15, sz * 6.6))));
-    let lo = 6;
+    const [x0, x1, z0, z1] = v.zone;
+    const coins = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]].map(([x, z]) => V(x, 0.15, z));
+    const vise = viseVue(v);
+    let lo = 2;
     let hi = 45;
     for (let i = 0; i < 22; i++) {
       const R = (lo + hi) / 2;
-      placerCamera(test, 0, polaireBase(), R);
+      placerCamera(test, 0, polaireBase(v), R, vise);
       test.updateMatrixWorld();
       const ok = coins.every((c) => {
         const p = c.clone().project(test);
@@ -1857,7 +1885,7 @@ const Table3D = (() => {
       });
       if (ok) hi = R; else lo = R;
     }
-    rayonBase = hi;
+    return hi;
   }
 
   // ---------- Boucle d'animation ----------
@@ -1872,9 +1900,15 @@ const Table3D = (() => {
     // sans que la caméra reparte dans l'autre sens. Au retour, elle prend le chemin le plus court.
     if (glisse) cam.az += (voulu.az + voulu.dAz - cam.az) * k;
     else cam.az += ecartAngle(voulu.az, cam.az) * k;
-    // Écran en hauteur : vue plus plongeante pour que le plateau occupe la place.
     cam.pol += (clamp(polaireBase() + voulu.dPol, POL_MIN, POL_MAX) - cam.pol) * k;
-    placerCamera(camera, cam.az, cam.pol, rayonBase);
+    // Changement de vue : la caméra glisse vers la nouvelle cible et la nouvelle distance.
+    const kv = 1 - Math.exp(-dt / 260);
+    const v = VUES[vue];
+    const local = viseVue(v);
+    const [co, si] = [Math.cos(voulu.az), Math.sin(voulu.az)];
+    cam.vise.lerp(V(local.x * co + local.z * si, 0, -local.x * si + local.z * co), kv);
+    cam.R += (v.R - cam.R) * kv;
+    placerCamera(camera, cam.az, cam.pol, cam.R, cam.vise);
 
     // Flammes des bougies qui vacillent
     const tps = maintenant / 1000;
@@ -1925,5 +1959,8 @@ const Table3D = (() => {
     }),
     zoneModele: { x: ZONE_MODELE.x / CW, y: ZONE_MODELE.y / CH, l: ZONE_MODELE.l / CW, h: ZONE_MODELE.h / CH },
     camera: () => ({ az: cam.az, pol: cam.pol }),
+    VUES: VUES.map(({ id, nom }) => ({ id, nom })),
+    vue: (id) => changerVue(VUES.findIndex((v) => v.id === id)),
+    vueSuivante: (sens) => changerVue(vue + sens),
   };
 })();
