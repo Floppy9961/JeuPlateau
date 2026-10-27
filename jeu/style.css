@@ -424,6 +424,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .tuile:hover { transform: translateY(-3px); }
 .tuile span { color: var(--texte-doux); font-size: 12px; }
+.vignette-monument { width: 150px; height: 150px; align-self: center; margin: -6px 0 -10px; }
 .etape { font-size: 12px; display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
 .etape.faite { opacity: .5; }
 
@@ -594,6 +595,14 @@ body.intro #aide-camera { opacity: 0; }
     linear-gradient(#f3e6c8, #e8d6ae);
   box-shadow: 0 18px 40px rgba(0, 0, 0, .55), -3px 3px 0 #d8c49a, -6px 6px 0 #c9b282, -8px 9px 0 #5a2a1c;
 }
+/* Pied du dos : la reliure relie le coin du plat à l'épaisseur des feuillets (sinon le coin côté dos reste ouvert). */
+.page-droite::before, .page-gauche::before {
+  content: ''; position: absolute; top: 100%;
+  width: 8px; height: 9px;
+  background: linear-gradient(#6e3424, #4a1f14);
+}
+.page-droite::before { left: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.page-gauche::before { right: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
 .page-contenu {
   width: 82%;
   display: flex; flex-direction: column; gap: 14px;
@@ -631,7 +640,7 @@ body.intro #aide-camera { opacity: 0; }
 .page.active .consigne { visibility: visible; }
 
 .couverture {
-  border-radius: 4px 12px 12px 4px;
+  border-radius: 0 12px 12px 0;
   background:
     radial-gradient(ellipse at 40% 35%, rgba(255, 255, 255, .1), transparent 60%),
     repeating-linear-gradient(45deg, rgba(0, 0, 0, .05) 0 2px, transparent 2px 5px),

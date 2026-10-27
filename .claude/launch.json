@@ -4,14 +4,39 @@
     {
       "name": "jeu",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8123", "--directory", "jeu"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8123",
+        "--directory",
+        "jeu"
+      ],
       "port": 8123
     },
     {
       "name": "jeu-bis",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8131", "--directory", "jeu"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8131",
+        "--directory",
+        "jeu"
+      ],
       "port": 8131,
+      "autoPort": false
+    },
+    {
+      "name": "jeu-ter",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8140",
+        "--directory",
+        "jeu"
+      ],
+      "port": 8140,
       "autoPort": false
     }
   ]

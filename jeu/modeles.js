@@ -3155,6 +3155,424 @@ const Modeles = (() => {
     };
   }
 
+  // ---------- Monuments ----------
+  // Chaque monument est posé sur un grand socle rectangulaire à deux degrés, liseré d'or, avec en façade
+  // trois gemmes qui s'allument au fil des étapes. Le monument est découpé en trois parties, une par étape :
+  // une partie pas encore construite apparaît en fantôme translucide, comme un plan du chantier.
+  // Dessus utile du socle : x ∈ [−1.18, 1.18], z ∈ [−0.72, 0.72], façade vers +z.
+
+  const MONU = { l: 2.6, p: 1.7 };
+  const BRONZE = () => mat(0xd09550, { metalness: 0.45, roughness: 0.35, emissive: 0x4a2a08, emissiveIntensity: 0.25 });
+  const SABLE = 0xd9c08a;
+  const PAPYRUS = 0xf0e2b8;
+
+  function socleMonument(dessus) {
+    const g = new THREE.Group();
+    const { l, p } = MONU;
+    g.add(mesh(new THREE.BoxGeometry(l, 0.12, p), mat(0x7d7466), 0, 0.06, 0));
+    g.add(mesh(new THREE.BoxGeometry(l - 0.1, 0.04, p - 0.1), ORD(), 0, 0.14, 0));
+    g.add(mesh(new THREE.BoxGeometry(l - 0.16, 0.12, p - 0.16), mat(0xa39a88), 0, 0.22, 0));
+    g.add(mesh(new THREE.BoxGeometry(l - 0.22, 0.04, p - 0.22), mat(dessus), 0, 0.3, 0));
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) =>
+      g.add(mesh(new THREE.ConeGeometry(0.05, 0.14, 4), ORD(), sx * (l / 2 - 0.06), 0.19, sz * (p / 2 - 0.06))));
+    // Gemmes d'étapes en façade
+    const gemmes = [-0.3, 0, 0.3].map((x) => {
+      const m = mesh(new THREE.OctahedronGeometry(0.06), mat(0x3a3128), x, 0.06, p / 2 + 0.01);
+      m.scale.z = 0.5;
+      g.add(m);
+      return m;
+    });
+    return { groupe: g, y: 0.32, gemmes };
+  }
+
+  // Mur bas en grès, aligné selon x
+  const muret = (l, h = 0.16, p = 0.07) => murPierre(l, h, p, GRES);
+
+  const MONUMENTS3D = {
+    // Phare des marées — îlot rocheux et jetée ; fût blanc cerclé de rouge ; lanterne qui luit.
+    m1: {
+      dessus: SABLE,
+      sol(g, y) {
+        g.add(mesh(new THREE.BoxGeometry(1.05, 0.02, 1.4), EAU(), 0.64, y + 0.01, 0));
+        const alea = hasard(11);
+        place(g, rocher(0.13, 0x8a8478, alea), -0.95, y + 0.05, 0.5);
+        place(g, touffe(alea), -0.75, y, 0.55);
+      },
+      etapes: [
+        (g, y) => {
+          const alea = hasard(3);
+          place(g, rocher(0.42, 0x8a8478, alea, 0.5), -0.2, y + 0.08, -0.1);
+          place(g, rocher(0.26, 0x9a9488, alea, 0.6), 0.18, y + 0.04, 0.2);
+          g.add(mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.32, 8), mat(PIERRE), -0.15, y + 0.3, -0.1));
+          g.add(mesh(new THREE.BoxGeometry(0.12, 0.18, 0.02), mat(OMBRE), -0.15, y + 0.23, 0.29));
+          g.add(mesh(new THREE.BoxGeometry(0.75, 0.04, 0.16), mat(BOIS.manche), 0.55, y + 0.07, 0.32));
+          [0.25, 0.55, 0.85].forEach((x) => g.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.1, 5), mat(BOIS.ecorce), x, y + 0.04, 0.4)));
+          const b = bateau();
+          b.scale.setScalar(0.7);
+          place(g, b, 0.75, y + 0.02, -0.3, 0.3);
+        },
+        (g, y) => {
+          const y0 = y + 0.46, h = 0.95;
+          const rayon = (t) => 0.29 - 0.09 * t;
+          g.add(mesh(new THREE.CylinderGeometry(rayon(1), rayon(0), h, 8), mat(MARBRE), -0.15, y0 + h / 2, -0.1));
+          [0.3, 0.68].forEach((t) => g.add(mesh(new THREE.CylinderGeometry(rayon(t + 0.06) + 0.01, rayon(t - 0.06) + 0.01, 0.12, 8), mat(0xc23a30), -0.15, y0 + t * h, -0.1)));
+          [0.15, 0.5, 0.85].forEach((t) => g.add(mesh(new THREE.BoxGeometry(0.05, 0.08, 0.02), mat(OMBRE), -0.15, y0 + t * h, -0.1 + rayon(t) * 0.97)));
+          g.add(mesh(new THREE.CylinderGeometry(0.3, 0.24, 0.06, 8), mat(PIERRE), -0.15, y0 + h + 0.03, -0.1));
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            g.add(mesh(new THREE.BoxGeometry(0.015, 0.08, 0.015), FER(), -0.15 + Math.sin(a) * 0.27, y0 + h + 0.1, -0.1 + Math.cos(a) * 0.27));
+          }
+        },
+        (g, y) => {
+          const y0 = y + 1.47;
+          g.add(mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.22, 8), LUEUR(0xffe08a), -0.15, y0 + 0.11, -0.1));
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            g.add(mesh(new THREE.BoxGeometry(0.02, 0.22, 0.02), FER(), -0.15 + Math.sin(a) * 0.155, y0 + 0.11, -0.1 + Math.cos(a) * 0.155));
+          }
+          g.add(mesh(new THREE.ConeGeometry(0.21, 0.2, 8), mat(0xc23a30), -0.15, y0 + 0.32, -0.1));
+          g.add(mesh(new THREE.SphereGeometry(0.04, 8, 6), ORD(), -0.15, y0 + 0.45, -0.1));
+          // Faisceau qui balaie la mer
+          const faisceau = mesh(new THREE.CylinderGeometry(0.03, 0.2, 0.85, 10, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+            0.3, y0 + 0.08, 0.05);
+          faisceau.rotation.set(0, -0.3, Math.PI / 2 + 0.12);
+          g.add(faisceau);
+        },
+      ],
+    },
+
+    // Forteresse du col — muraille et porte entre deux montagnes ; tours de flanc ; donjon pavoisé.
+    m2: {
+      dessus: 0x8fa266,
+      sol(g, y) {
+        const alea = hasard(5);
+        [-1, 1].forEach((s) => {
+          place(g, rocher(0.3, 0x8a8478, alea, 1.4), s * 0.9, y + 0.2, -0.45);
+          g.add(mesh(new THREE.ConeGeometry(0.12, 0.14, 5), mat(0xf4f4f0), s * 0.9, y + 0.55, -0.45));
+        });
+        g.add(mesh(new THREE.BoxGeometry(0.3, 0.012, 0.75), mat(0xb3a585), 0, y + 0.006, 0.35));
+        place(g, touffe(alea), 0.45, y, 0.5);
+        place(g, touffe(alea), -0.55, y, 0.45);
+      },
+      etapes: [
+        (g, y) => {
+          const mur = murPierre(1.5, 0.42, 0.18);
+          creneaux(mur, 1.5, 0.18, 0.42);
+          place(g, mur, 0, y, -0.12);
+          g.add(mesh(new THREE.BoxGeometry(0.24, 0.28, 0.02), mat(OMBRE), 0, y + 0.14, -0.02));
+          const arc = mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 10, 1, false, -Math.PI / 2, Math.PI), mat(OMBRE), 0, y + 0.28, -0.02);
+          arc.rotation.x = -Math.PI / 2;
+          g.add(arc);
+          for (let i = 0; i < 4; i++) g.add(mesh(new THREE.BoxGeometry(0.012, 0.3, 0.012), FER(), -0.09 + i * 0.06, y + 0.15, -0.005));
+          [-0.45, 0.45].forEach((x) => place(g, banniere(0xc23a30, 0.26), x, y + 0.12, -0.02));
+        },
+        (g, y) => {
+          [-1, 1].forEach((s) => place(g, tourPierre(0.2, 0.78, 0x5a6b8a), s * 0.78, y, -0.12));
+        },
+        (g, y) => {
+          const donjon = murPierre(0.6, 1.0, 0.36);
+          creneaux(donjon, 0.6, 0.36, 1.0);
+          place(g, donjon, 0, y, -0.48);
+          [0.45, 0.75].forEach((f) => g.add(mesh(new THREE.BoxGeometry(0.04, 0.1, 0.02), mat(OMBRE), 0, y + f, -0.29)));
+          [-0.2, 0.2].forEach((x, i) => place(g, etendard(i ? 0x2f74c4 : 0xc23a30, 0.5), x, y + 1.0, -0.48));
+          [-0.3, 0.3].forEach((x) => place(g, soldat(0x2f74c4), x, y + 0.42, -0.12));
+        },
+      ],
+    },
+
+    // Grande bibliothèque — podium et portique ; salle aux vitraux et rouleaux ; dôme doré et statues.
+    m3: {
+      dessus: 0xd6cebd,
+      sol(g, y) {
+        [-1, 1].forEach((s) => place(g, ifTaille(0.3), s * 1.0, y, -0.5));
+      },
+      etapes: [
+        (g, y) => {
+          g.add(mesh(new THREE.BoxGeometry(1.7, 0.16, 1.0), mat(MARBRE_OMBRE), 0, y + 0.08, -0.15));
+          place(g, escalier(0.8, 4, 0.04, 0.06, MARBRE), 0, y, 0.55);
+          place(g, portique(6, 0.5, 0.26, 0.3), 0, y + 0.16, 0.28);
+        },
+        (g, y) => {
+          place(g, batimentMarbre(1.3, 0.55, 0.6), 0, y + 0.16, -0.32);
+          [-1, 1].forEach((s) => {
+            place(g, vitrail(0.12, 0.2, 0x6fb0e0), s * 0.66, y + 0.32, -0.32, s * Math.PI / 2);
+          });
+          // Pile de rouleaux au pied des marches
+          [[0, 0.04, 0], [0.09, 0.04, 0], [0.045, 0.11, 0]].forEach(([x, yy]) => {
+            const r = mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.26, 8), mat(PAPYRUS), 0.72 + x, y + yy, 0.52);
+            r.rotation.x = Math.PI / 2;
+            g.add(r);
+          });
+          place(g, personnage(0x2f74c4), -0.72, y, 0.5);
+        },
+        (g, y) => {
+          place(g, domeDore(0.3), 0, y + 0.71, -0.32);
+          [-1, 1].forEach((s) => place(g, statueDoree(1.3), s * 0.98, y, 0.42));
+        },
+      ],
+    },
+
+    // Jardins flottants — terrasse de briques et canal ; deuxième terrasse et cascade ; pavillon au sommet.
+    m4: {
+      dessus: 0x86a752,
+      sol(g, y) {
+        g.add(mesh(new THREE.BoxGeometry(2.3, 0.015, 0.22), EAU(), 0, y + 0.008, 0.6));
+      },
+      etapes: [
+        (g, y) => {
+          const alea = hasard(9);
+          g.add(mesh(new THREE.BoxGeometry(1.9, 0.28, 1.05), mat(0xb5704a), 0, y + 0.14, -0.15));
+          g.add(mesh(new THREE.BoxGeometry(1.92, 0.05, 0.1), mat(0x3f8a44), 0, y + 0.3, 0.33));
+          for (let i = 0; i < 9; i++) g.add(mesh(new THREE.BoxGeometry(0.06, 0.08 + alea() * 0.12, 0.03), mat(0x4f9a4b), -0.85 + i * 0.21, y + 0.22, 0.385));
+          [-0.78, 0.78].forEach((x) => place(g, arbre(0.45, alea), x, y + 0.28, 0.18));
+          g.add(mesh(new THREE.BoxGeometry(0.18, 0.28, 0.02), mat(0x8fd0f0, { transparent: true, opacity: 0.8, emissive: 0x2a6a9a, emissiveIntensity: 0.3 }), 0, y + 0.14, 0.385));
+        },
+        (g, y) => {
+          const alea = hasard(4);
+          g.add(mesh(new THREE.BoxGeometry(1.3, 0.28, 0.72), mat(0xc7825a), 0, y + 0.42, -0.27));
+          g.add(mesh(new THREE.BoxGeometry(1.32, 0.05, 0.08), mat(0x3f8a44), 0, y + 0.58, 0.06));
+          for (let i = 0; i < 6; i++) g.add(mesh(new THREE.BoxGeometry(0.06, 0.08 + alea() * 0.1, 0.03), mat(0x4f9a4b), -0.55 + i * 0.22, y + 0.5, 0.1));
+          g.add(mesh(new THREE.BoxGeometry(0.16, 0.28, 0.02), mat(0x8fd0f0, { transparent: true, opacity: 0.8, emissive: 0x2a6a9a, emissiveIntensity: 0.3 }), 0, y + 0.42, 0.1));
+          [-0.5, 0.5].forEach((x) => place(g, palmier(alea, 0.4), x, y + 0.56, -0.2));
+        },
+        (g, y) => {
+          const alea = hasard(8);
+          g.add(mesh(new THREE.BoxGeometry(0.72, 0.22, 0.42), mat(0xd9946a), 0, y + 0.67, -0.38));
+          [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => place(g, colonne(0.3, 0.025, MARBRE), sx * 0.16, y + 0.78, -0.38 + sz * 0.12));
+          g.add(mesh(new THREE.BoxGeometry(0.42, 0.04, 0.32), mat(MARBRE), 0, y + 1.1, -0.38));
+          place(g, domeDore(0.15), 0, y + 1.12, -0.38);
+          [-0.3, 0.3].forEach((x) => place(g, arbre(0.3, alea), x, y + 0.78, -0.32));
+        },
+      ],
+    },
+
+    // Colosse de bronze — piédestaux et quai ; jambes et torse ; tête couronnée et torche levée.
+    m5: {
+      dessus: SABLE,
+      sol(g, y) {
+        g.add(mesh(new THREE.BoxGeometry(2.34, 0.02, 1.0), EAU(), 0, y + 0.01, 0.2));
+      },
+      etapes: [
+        (g, y) => {
+          [-1, 1].forEach((s) => {
+            g.add(mesh(new THREE.BoxGeometry(0.42, 0.35, 0.42), mat(PIERRE), s * 0.45, y + 0.175, -0.05));
+            g.add(mesh(new THREE.BoxGeometry(0.46, 0.04, 0.46), ORD(), s * 0.45, y + 0.35, -0.05));
+          });
+          g.add(mesh(new THREE.BoxGeometry(2.3, 0.1, 0.3), mat(PIERRE_CLAIRE), 0, y + 0.05, -0.56));
+          [-0.9, 0.9].forEach((x) => place(g, tonneau(0.07, 0.16), x, y + 0.1, -0.56));
+          const b = bateau(0xc23a30);
+          b.scale.setScalar(0.55);
+          place(g, b, 0, y + 0.02, 0.42, 0.15);
+        },
+        (g, y) => {
+          [-1, 1].forEach((s) => {
+            const jambe = mesh(new THREE.BoxGeometry(0.13, 0.78, 0.15), BRONZE(), s * 0.285, y + 0.72, -0.05);
+            jambe.rotation.z = s * 0.44;
+            g.add(jambe);
+          });
+          g.add(mesh(new THREE.BoxGeometry(0.38, 0.2, 0.22), BRONZE(), 0, y + 1.1, -0.05));
+          g.add(mesh(new THREE.CylinderGeometry(0.21, 0.15, 0.48, 8), BRONZE(), 0, y + 1.44, -0.05));
+          const bras = mesh(new THREE.BoxGeometry(0.08, 0.42, 0.09), BRONZE(), -0.27, y + 1.42, -0.05);
+          bras.rotation.z = -0.25;
+          g.add(bras);
+        },
+        (g, y) => {
+          g.add(mesh(new THREE.SphereGeometry(0.11, 10, 8), BRONZE(), 0, y + 1.8, -0.05));
+          for (let i = 0; i < 7; i++) {
+            const t = ((i - 3) / 3) * 1.1;
+            const rayon = mesh(new THREE.ConeGeometry(0.02, 0.12, 4), ORD(), Math.sin(t) * 0.15, y + 1.8 + Math.cos(t) * 0.15, -0.05);
+            rayon.rotation.z = -t;
+            g.add(rayon);
+          }
+          const bras = mesh(new THREE.BoxGeometry(0.08, 0.44, 0.09), BRONZE(), 0.27, y + 1.86, -0.05);
+          bras.rotation.z = -0.15;
+          g.add(bras);
+          g.add(mesh(new THREE.CylinderGeometry(0.06, 0.03, 0.08, 8), ORD(), 0.31, y + 2.1, -0.05));
+          g.add(mesh(new THREE.ConeGeometry(0.06, 0.16, 6), LUEUR(0xff9a2a), 0.31, y + 2.22, -0.05));
+        },
+      ],
+    },
+
+    // Bazar éternel — étals et chameau ; grande halle à coupole ; minarets aux bulbes dorés.
+    m6: {
+      dessus: PLACE,
+      sol(g, y) {
+        paves(g, y, 1.0, hasard(21));
+      },
+      etapes: [
+        (g, y) => {
+          place(g, etal(0.5, 0.36, [0xc23a30, 0xf0e6cc]), -0.78, y, 0.35);
+          place(g, etal(0.5, 0.36, [0x2f74c4, 0xf0e6cc]), 0.78, y, 0.35);
+          place(g, chameau(), -0.2, y, 0.52, 0.2);
+          [[-1.05, 0.62, 0xb5523a], [1.05, 0.62, 0xd9a51f]].forEach(([x, z, c]) => place(g, amphore(c, 0.22), x, y, z));
+          place(g, caisse(0.14), 0.4, y, 0.6);
+        },
+        (g, y) => {
+          place(g, murPierre(1.1, 0.55, 0.62, GRES), 0, y, -0.32);
+          [-0.33, 0, 0.33].forEach((x) => {
+            const a = vitrail(0.14, 0.2, 0x2a1d14);
+            place(g, a, x, y + 0.12, -0.005);
+          });
+          g.add(mesh(new THREE.BoxGeometry(1.14, 0.04, 0.66), mat(0xc23a30), 0, y + 0.57, -0.32));
+          place(g, dome(0.28, 0x3aa0a0), 0, y + 0.59, -0.32);
+        },
+        (g, y) => {
+          [-1, 1].forEach((s) => {
+            const x = s * 0.8, z = -0.45;
+            g.add(mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.15, 8), mat(GRES), x, y + 0.575, z));
+            g.add(mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.05, 8), mat(PIERRE_CLAIRE), x, y + 0.9, z));
+            g.add(mesh(new THREE.SphereGeometry(0.1, 10, 8), ORD(), x, y + 1.2, z));
+            g.add(mesh(new THREE.ConeGeometry(0.05, 0.14, 8), ORD(), x, y + 1.33, z));
+          });
+          g.add(mesh(new THREE.ConeGeometry(0.05, 0.16, 8), ORD(), 0, y + 0.59 + 0.28 * 1.3 + 0.08, -0.32));
+          // Tapis suspendus aux étals
+          [[-0.78, 0x7a45b0], [0.78, 0xc23a30]].forEach(([x, c]) => g.add(mesh(new THREE.BoxGeometry(0.34, 0.2, 0.012), mat(c), x, y + 0.42, 0.56)));
+        },
+      ],
+    },
+
+    // Nécropole — enceinte, porte et obélisques ; pyramide à degrés ; pyramidion d'or, statues et flammes.
+    m7: {
+      dessus: SABLE,
+      sol(g, y) {
+        const alea = hasard(17);
+        [-1, 1].forEach((s) => place(g, palmier(alea, 0.55), s * 1.02, y, -0.55));
+      },
+      etapes: [
+        (g, y) => {
+          place(g, muret(2.0), 0, y, -0.68);
+          [-1, 1].forEach((s) => {
+            const m = muret(1.2);
+            place(g, m, s * 0.97, y, -0.05, Math.PI / 2);
+            g.add(mesh(new THREE.BoxGeometry(0.22, 0.45, 0.18), mat(GRES), s * 0.25, y + 0.225, 0.55));
+            place(g, obelisque(0.5), s * 0.82, y, 0.5);
+          });
+          g.add(mesh(new THREE.BoxGeometry(0.74, 0.08, 0.2), mat(GRES), 0, y + 0.49, 0.55));
+        },
+        (g, y) => {
+          const teintes = [0xcfae7a, 0xd9b98a, 0xe2c69a, 0xead3aa];
+          teintes.forEach((c, i) => g.add(mesh(new THREE.BoxGeometry(1.3 - i * 0.28, 0.16, 0.95 - i * 0.2), mat(c), 0, y + 0.08 + i * 0.16, -0.2)));
+          g.add(mesh(new THREE.BoxGeometry(0.14, 0.2, 0.02), mat(OMBRE), 0, y + 0.1, 0.28));
+        },
+        (g, y) => {
+          const pointe = mesh(new THREE.ConeGeometry(0.22, 0.26, 4, 1, false, Math.PI / 4), ORD(), 0, y + 0.77, -0.2);
+          g.add(pointe);
+          [-1, 1].forEach((s) => {
+            place(g, statueDoree(1.1), s * 0.52, y, 0.42);
+            place(g, flambeau(0.2), s * 0.25, y + 0.53, 0.55);
+          });
+        },
+      ],
+    },
+
+    // Tour astronomique — soubassement rond et perron ; tour aux vitraux ; coupole, lunette et sphère armillaire.
+    m8: {
+      dessus: 0xd6cebd,
+      sol(g, y) {
+        paves(g, y, 1.0, hasard(31), 0xc9bfa8);
+      },
+      etapes: [
+        (g, y) => {
+          g.add(mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.3, 12), mat(PIERRE_CLAIRE), 0, y + 0.15, -0.15));
+          place(g, escalier(0.36, 5, 0.06, 0.06), 0, y, 0.7);
+          const e = engrenage(0.14, 8);
+          e.rotation.x = Math.PI / 2;
+          place(g, e, -0.62, y + 0.16, 0.42);
+        },
+        (g, y) => {
+          g.add(mesh(new THREE.CylinderGeometry(0.32, 0.38, 1.0, 10), mat(PIERRE_CLAIRE), 0, y + 0.8, -0.15));
+          [0.35, 0.7].forEach((f) => place(g, vitrail(0.08, 0.14, 0x6fb0e0), 0, y + 0.3 + f, -0.15 + 0.385 - f * 0.06));
+          g.add(mesh(new THREE.CylinderGeometry(0.45, 0.4, 0.06, 12), mat(PIERRE), 0, y + 1.33, -0.15));
+        },
+        (g, y) => {
+          const coupole = mesh(new THREE.SphereGeometry(0.32, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x2f4a7a, { metalness: 0.2, roughness: 0.5 }), 0, y + 1.36, -0.15);
+          g.add(coupole);
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + 0.3;
+            g.add(mesh(new THREE.OctahedronGeometry(0.025), ORD(), Math.sin(a) * 0.25, y + 1.54, -0.15 + Math.cos(a) * 0.25));
+          }
+          const lunette = mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.62, 8), ORD(), 0.05, y + 1.72, -0.05);
+          lunette.rotation.x = 0.7;
+          lunette.rotation.z = -0.25;
+          g.add(lunette);
+          // Sphère armillaire sur son pied
+          const sphere = new THREE.Group();
+          sphere.add(mesh(new THREE.CylinderGeometry(0.015, 0.04, 0.3, 6), ORD(), 0, 0.15, 0));
+          [0, Math.PI / 2, Math.PI / 4].forEach((r, i) => {
+            const anneau = mesh(new THREE.TorusGeometry(0.13, 0.012, 4, 16), ORD(), 0, 0.42, 0);
+            anneau.rotation.set(i === 2 ? Math.PI / 2 : 0, r, i === 2 ? 0.4 : 0);
+            sphere.add(anneau);
+          });
+          sphere.add(mesh(new THREE.SphereGeometry(0.04, 8, 6), mat(0x2f74c4), 0, 0.42, 0));
+          place(g, sphere, 0.78, y, 0.4);
+        },
+      ],
+    },
+  };
+
+  // Matériau des parties pas encore construites
+  let fantome = null;
+  const matFantome = () => fantome || (fantome = new THREE.MeshStandardMaterial({
+    color: 0xdfeaff, transparent: true, opacity: 0.2, depthWrite: false, emissive: 0x6080b0, emissiveIntensity: 0.3,
+  }));
+  const GEMME_ALLUMEE = () => mat(0xffc93c, { metalness: 0.4, roughness: 0.25, emissive: 0xffa000, emissiveIntensity: 0.8 });
+  const GEMME_ETEINTE = () => mat(0x3a3128);
+
+  // Monument posé dans la scène de la table : base à y = 0, façade vers +z, MONU.l × MONU.p au sol.
+  // majEtapes(n) montre les n premières parties construites, les suivantes en fantôme.
+  function monument(def) {
+    const plan = MONUMENTS3D[def.id];
+    const g = new THREE.Group();
+    const { groupe, y, gemmes } = socleMonument(plan ? plan.dessus : 0xb9ad94);
+    g.add(groupe);
+    const parties = [];
+    if (plan) {
+      plan.sol(g, y);
+      plan.etapes.forEach((f) => {
+        const p = new THREE.Group();
+        f(p, y);
+        g.add(p);
+        const meshes = [];
+        p.traverse((o) => { if (o.isMesh) meshes.push([o, o.material]); });
+        parties.push(meshes);
+      });
+    }
+    g.traverse((o) => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    const allumee = GEMME_ALLUMEE(), eteinte = GEMME_ETEINTE();
+    g.userData.majEtapes = (n) => {
+      parties.forEach((meshes, i) => meshes.forEach(([o, m]) => {
+        o.material = i < n ? m : matFantome();
+        o.castShadow = i < n && !m.transparent;
+      }));
+      gemmes.forEach((gm, i) => { gm.material = i < n ? allumee : eteinte; });
+    };
+    g.userData.majEtapes(0);
+    return g;
+  }
+
+  // Vignette du monument achevé, pour la fenêtre de choix des monuments.
+  const cacheMonuments = new Map();
+  function imageMonument(def) {
+    if (!dispo() || !MONUMENTS3D[def.id]) return null;
+    if (!cacheMonuments.has(def.id)) {
+      if (!renderer) init();
+      const scene = nouvelleScene();
+      const pivot = new THREE.Group();
+      const m = monument(def);
+      m.userData.majEtapes(3);
+      pivot.add(m);
+      pivot.rotation.y = -0.35;
+      scene.add(pivot);
+      cadrer(pivot);
+      renderer.render(scene, camera);
+      cacheMonuments.set(def.id, renderer.domElement.toDataURL('image/png'));
+    }
+    return cacheMonuments.get(def.id);
+  }
+
   // ---------- API ----------
 
   // Rayon du plus grand socle (T3, marche du bas) : tous les modèles tiennent dans ce cercle.
@@ -3233,5 +3651,5 @@ const Modeles = (() => {
     requestAnimationFrame(tour);
   }
 
-  return { aModele, image, animer, objet, RAYON_MAX };
+  return { aModele, image, animer, objet, RAYON_MAX, monument, imageMonument, MONUMENT: MONU };
 })();

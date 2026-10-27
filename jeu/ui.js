@@ -257,12 +257,17 @@
     fermerModale();
   }
 
+  function vignetteMonument(d) {
+    const url = Modeles.imageMonument(d);
+    return url ? `<img class="vignette-monument" src="${url}" alt="">` : '';
+  }
+
   function modaleDraft(s) {
     const m = ouvrirModale(`
       <h2>${s.joueurs[s.courant].nom} choisit un monument</h2>
       <div class="choix-liste">${s.draft.offre.map((d, i) => `
         <button class="tuile" data-i="${i}">
-          <b>${d.nom}</b>${d.etapes.map((e, k) => etapeHTML(e, k, false)).join('')}
+          ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e, k) => etapeHTML(e, k, false)).join('')}
         </button>`).join('')}
       </div>`);
     m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
@@ -517,12 +522,14 @@
         champs[i].closest('.page').classList.remove('active');
         champs[i].closest('.page').classList.add('signee');
         coches[i].disabled = true;
+        Sons.jouer('ecrire');
         actif = -1;
         champs[i].blur();
         if (i === 0) return activer(1);
         // Les deux noms sont écrits : le livre se referme puis s'envole hors du champ.
         await attendre(650);
         const temps = { duration: 1100, easing: 'cubic-bezier(.5, 0, .25, 1)', fill: 'forwards' };
+        Sons.jouer('livreFerme', 1060);   // la couverture claque en se rabattant
         volet.animate([{ transform: 'rotateY(-180deg)' }, { transform: 'rotateY(0deg)' }], temps);
         await corps.animate([{ transform: 'translateX(0)' }, { transform: ferme() }], temps).finished;
         await attendre(250);
@@ -551,6 +558,7 @@
         .then(() => attendre(250))
         .then(() => {
           const temps = { duration: 1200, easing: 'cubic-bezier(.45, 0, .2, 1)', fill: 'forwards' };
+          Sons.jouer('livreOuvre', 450);    // le froissement tombe quand la couverture passe à la verticale
           volet.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(-180deg)' }], temps);
           return corps.animate([{ transform: ferme() }, { transform: 'translateX(0)' }], temps).finished;
         })
@@ -630,6 +638,13 @@
   document.querySelectorAll('.biblio-onglets button').forEach((b) => b.addEventListener('click', () => afficherBiblio(b.dataset.age)));
 
   $('#btn-regles').addEventListener('click', () => $('#regles').showModal());
+  const majBoutonSon = () => {
+    const b = $('#btn-son');
+    b.textContent = Sons.estMuet() ? 'Son : non' : 'Son : oui';
+    b.setAttribute('aria-pressed', String(Sons.estMuet()));
+  };
+  majBoutonSon();
+  $('#btn-son').addEventListener('click', () => { Sons.basculer(); majBoutonSon(); });
   $('#btn-debug').addEventListener('click', () => { $('#debug').hidden = !$('#debug').hidden; });
   document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n))));
   $('#debug-or').addEventListener('keydown', (e) => { if (e.key === 'Enter') debug('fixerOr'); });

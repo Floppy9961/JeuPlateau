@@ -3015,6 +3015,16 @@ const Table3D = (() => {
     const pierreCh = texMaconnerie(51, 3, 32, 30, '#221b14');
     pierreCh.repeat.set(1 / 7, 1 / 7);
     const matCh = new THREE.MeshStandardMaterial({ map: pierreCh, bumpMap: pierreCh, bumpScale: 0.06, roughness: 0.95 });
+    // Boîte dont les UV sont en unités monde, comme l'extrusion du manteau : même échelle de pierres partout.
+    const boite = (l, h, p) => {
+      const geo = new THREE.BoxGeometry(l, h, p);
+      const uv = geo.attributes.uv;
+      // Faces dans l'ordre +x, -x, +y, -y, +z, -z ; 4 sommets chacune
+      [[p, h], [p, h], [l, p], [l, p], [l, h], [l, h]].forEach(([su, sv], f) => {
+        for (let i = f * 4; i < f * 4 + 4; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+      });
+      return geo;
+    };
 
     const contour = new THREE.Shape();
     contour.moveTo(-10, 0); contour.lineTo(-6.5, 0); contour.lineTo(-6.5, 8);
@@ -3024,14 +3034,14 @@ const Table3D = (() => {
     const manteau = objet(new THREE.ExtrudeGeometry(contour, { depth: 2.6, bevelEnabled: true, bevelThickness: 0.15, bevelSize: 0.15, bevelSegments: 2, curveSegments: 16 }), matCh, 0, 0, 0.15);
     ch.add(manteau);
     // Frise moulurée, consoles et tablette
-    ch.add(objet(new THREE.BoxGeometry(20.6, 1, 0.5), matCh, 0, 12.6, 3));
+    ch.add(objet(boite(20.6, 1, 0.5), matCh, 0, 12.6, 3));
     [-8.6, 8.6].forEach((x) => {
-      ch.add(objet(new THREE.BoxGeometry(1.3, 1.8, 1.4), matCh, x, 13.1, 3.5));
-      ch.add(objet(new THREE.BoxGeometry(1.3, 0.6, 1.9), matCh, x, 13.8, 3.6));
+      ch.add(objet(boite(1.3, 1.8, 1.4), matCh, x, 13.1, 3.5));
+      ch.add(objet(boite(1.3, 0.6, 1.9), matCh, x, 13.8, 3.6));
     });
     ch.add(objet(new THREE.BoxGeometry(22, 0.8, 4.8), bois, 0, 14.4, 2.4));
     // Hotte, légèrement en retrait
-    ch.add(objet(new THREE.BoxGeometry(16, H - 14.8, 2.8), matCh, 0, 14.8 + (H - 14.8) / 2, 1.4));
+    ch.add(objet(boite(16, H - 14.8, 2.8), matCh, 0, 14.8 + (H - 14.8) / 2, 1.4));
 
     // Foyer : fond et joues en briques noircies, sole de briques, âtre de pierre devant
     const matFoyer = new THREE.MeshStandardMaterial({ map: texFoyer(), roughness: 1 });
@@ -3048,7 +3058,7 @@ const Table3D = (() => {
     sole.rotation.x = -Math.PI / 2;
     sole.position.set(0, 0.02, 1.5);
     ch.add(sole);
-    ch.add(objet(new THREE.BoxGeometry(23, 0.5, 5), matCh, 0, 0.25, 5.4));
+    ch.add(objet(boite(23, 0.5, 5), matCh, 0, 0.25, 5.4));
     // Suie au-dessus de l'ouverture et sur la hotte
     const s1 = suie(12, 5, 0.6);
     s1.position.set(0, 11.6, 2.92);
@@ -3553,8 +3563,66 @@ const Table3D = (() => {
       apport.renderOrder = 5;
       g.add(apport);
     }
-    g.userData = { interieur, k: 0, carte: c, hauteur, apport };
+    // Morceaux du décor (tout sauf le socle), avec leur pose finale : la construction les amène là.
+    const pieces = interieur.children.slice(1).map((o) => ({
+      o, pos: o.position.clone(), quat: o.quaternion.clone(), visible: o.visible,
+      bas: new THREE.Box3().setFromObject(o).min.y,
+    }));
+    g.userData = { interieur, k: 0, carte: c, hauteur, apport, pieces };
     return g;
+  }
+
+  // Construction d'un bâtiment acheté : le socle surgit, puis les morceaux du décor arrivent
+  // de tous côtés en tournoyant et s'emboîtent, du bas vers le haut.
+  const CONSTRUCTION = { socle: 280, etalement: 380, piece: 300 };
+
+  function lancerConstruction(e) {
+    const u = e.obj.userData;
+    const pieces = [...u.pieces].sort((a, b) => a.bas - b.bas);
+    const n = pieces.length;
+    pieces.forEach((p, i) => {
+      const a = Math.random() * Math.PI * 2;
+      const r = 2.5 + Math.random() * 1.5;
+      p.ecart = V(Math.cos(a) * r, 2 + Math.random() * 2.5, Math.sin(a) * r);
+      p.quatDepart = p.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 2)));
+      p.delai = n > 1 ? (i / (n - 1)) * CONSTRUCTION.etalement : 0;
+      p.o.visible = false;
+    });
+    u.interieur.children[0].scale.setScalar(0.001);
+    // Les morceaux n'arrivent qu'une fois le socle posé à sa place (et fini de surgir).
+    const t0 = Math.max(e.t0 + e.duree, e.t0 + CONSTRUCTION.socle);
+    u.construction = { debut: e.t0, t0, pieces };
+    const maintenant = performance.now();
+    // « Ding » de l'achat tout de suite ; « toc » quand le socle touche la table, au bout de son trajet ;
+    // puis scie et marteau pendant que les morceaux s'assemblent, coupés en fondu à la fin de l'assemblage.
+    Sons.jouer('achat');
+    const pose = e.t0 + e.duree - maintenant;
+    const fini = t0 + CONSTRUCTION.etalement + CONSTRUCTION.piece - maintenant + 150;
+    Sons.jouer('poser', pose, { volume: 0.8 });
+    Sons.jouer('scie', pose + 120, { duree: fini - pose - 120 });
+    Sons.jouer('marteau', pose + 300, { duree: fini - pose - 300 });
+    finPlacements = Math.max(finPlacements, t0 + CONSTRUCTION.etalement + CONSTRUCTION.piece);
+  }
+
+  function animerConstruction(u, maintenant) {
+    const c = u.construction;
+    const ts = clamp((maintenant - c.debut) / CONSTRUCTION.socle, 0, 1);
+    // Montée avec léger dépassement (easeOutBack)
+    const s = 1 + 2.70158 * (ts - 1) ** 3 + 1.70158 * (ts - 1) ** 2;
+    u.interieur.children[0].scale.setScalar(Math.max(0.001, s));
+    let fini = ts >= 1;
+    for (const p of c.pieces) {
+      const t = (maintenant - c.t0 - p.delai) / CONSTRUCTION.piece;
+      if (t < 0) { fini = false; continue; }
+      const q = Math.min(1, t);
+      const ease = 1 - (1 - q) ** 3;
+      p.o.visible = p.visible;
+      p.o.position.copy(p.pos).addScaledVector(p.ecart, 1 - ease);
+      p.o.quaternion.slerpQuaternions(p.quatDepart, p.quat, ease);
+      if (q < 1) fini = false;
+    }
+    if (fini) u.construction = null;
   }
 
   // Zone des bâtiments dans la cité (repère du joueur 1 ; celle du joueur 2 est en miroir).
@@ -3609,6 +3677,9 @@ const Table3D = (() => {
     e.arc = opts.arc ?? (d > 1 ? Math.min(1.8, 0.4 + d * 0.14) : 0.22);
     e.fin = opts.fin || null;
     finPlacements = Math.max(finPlacements, e.t0 + e.duree);
+    // Cartes et tuiles distribuées : un son de carte à chaque arrivée, les sons se chevauchent en cascade.
+    const u = e.obj.userData;
+    if (opts.chute && !u.interieur && !u.monument) Sons.jouer('carte', (opts.delai || 0) + e.duree * 0.9);
   }
 
   function retirer(e) {
@@ -3705,6 +3776,7 @@ const Table3D = (() => {
         }
         const { x, z } = pos[i];
         placer(e, P(x, 0, z), rot, 0, depuis ? { depuis } : e.cible ? {} : { chute: 2 });
+        if (depuis) lancerConstruction(e);
         const u = e.obj.userData;
         if (!u.k) u.interieur.scale.setScalar(k);
         u.k = k;
@@ -3715,9 +3787,29 @@ const Table3D = (() => {
         }
       });
 
+      // Monuments : le modèle 3D côté marché, la tuile de l'étape suivante devant lui, côté joueur.
       j.monuments.forEach((m, mi) => {
         const x = 2.2 + mi * 1.4;
-        const z = 3.3;
+        const z = 4.15;
+        const modele = obtenir(`monmod|${ji}|${mi}`, () => {
+          const g = new THREE.Group();
+          const interieur = Modeles.monument(m.def);
+          interieur.scale.setScalar(1.34 / Modeles.MONUMENT.l);
+          g.add(interieur);
+          g.userData.monument = interieur;
+          return g;
+        });
+        if (modele.obj.userData.construites !== m.construites) {
+          if (modele.obj.userData.construites !== undefined) {
+            modele.pop = 1;
+            Sons.jouer('achat');
+            // Dernière étape bâtie : petit feu d'artifice au-dessus du monument, une fois qu'il est retombé.
+            if (m.construites === m.def.etapes.length) feuArtifice(P(x, 0, 3.2), 450);
+          }
+          modele.obj.userData.construites = m.construites;
+          modele.obj.userData.monument.userData.majEtapes(m.construites);
+        }
+        placer(modele, P(x, 0, 3.2), rot, 0, modele.cible ? {} : { chute: 2 });
         const t = obtenir(`mon|${ji}|${mi}`, () => {
           const [cv, ctx] = toile(384, 260);
           const g = entiteTuile(1.28, 0.86, texture(cv));
@@ -3734,10 +3826,10 @@ const Table3D = (() => {
           });
         }
         placer(t, P(x, 0.045, z), rot, 0, t.cible ? {} : { chute: 2 });
-        // Cartes glissées sous le monument, qui dépassent vers l'arrière
+        // Cartes glissées sous la tuile, qui dépassent vers le joueur
         m.cartes.forEach((c, i) => {
           const e = obtenir(c.uid, () => entiteCarte(c, AGE_NUM[c.age]));
-          placer(e, P(x - 0.34 + i * 0.34, CARTE.e / 2, z - 0.36), rot, Math.PI);
+          placer(e, P(x - 0.34 + i * 0.34, CARTE.e / 2, z + 0.36), rot, Math.PI);
           e.marche = null;
           majApparence(e, false, null, false);
         });
@@ -3745,7 +3837,7 @@ const Table3D = (() => {
 
       j.decouvertes.forEach((d, i) => {
         const e = obtenir('dec|' + d.id, () => entiteTuile(0.9, 0.56, texDecouverte(d)));
-        placer(e, P(1.75 + i * 0.98, 0.02, 4.45), rot, 0);
+        placer(e, P(1.75 + i * 0.98, 0.02, 5.2), rot, 0);
       });
 
       majPieces(ji, j.or, P(-3.98, 0, 4.3), sens, intro);
@@ -3776,9 +3868,58 @@ const Table3D = (() => {
       if (e.obj.userData.halo) majApparence(e, false, null, false);
       const dest = vendeur !== undefined ? pieces[vendeur].position.clone().add(V(0, 0.4, 0)) : e.actuel.pos.clone().add(V(0, 3, 0));
       placer(e, dest, e.actuel.rotY, 0, { fin: retirer, arc: 1.2, duree: 650 });
+      if (vendeur !== undefined) Sons.jouer('vente', 550);
     }
   }
   const plaques = [];
+
+  // Feu d'artifice : trois bouquets en boule éclatent au-dessus de `pos`, l'un après l'autre ;
+  // leurs étincelles filent vers l'extérieur, ralenties par l'air, puis retombent en s'éteignant.
+  const COULEURS_FEU = [0xffc21a, 0xff3b2e, 0x2fb4ff, 0x4be04b, 0xff3fc8];
+
+  function feuArtifice(pos, delai = 0) {
+    const couleurs = [...COULEURS_FEU].sort(() => Math.random() - 0.5);
+    for (let b = 0; b < 3; b++) {
+      const n = 110;
+      const centre = pos.clone().add(V((Math.random() - 0.5) * 1.2, 2.3 + Math.random() * 0.7, (Math.random() - 0.5) * 1.2));
+      const vitesses = [];
+      for (let i = 0; i < n; i++) {
+        // Directions réparties sur la sphère, vitesse presque égale : le bouquet reste rond.
+        const y = Math.random() * 2 - 1;
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(1 - y * y);
+        vitesses.push(V(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(3.2 + Math.random() * 0.4));
+      }
+      const geo = new THREE.BufferGeometry();
+      const positions = new Float32Array(n * 3);
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        // Mélange normal : en mode additif les couleurs blanchissent sur le bois clair.
+        map: texTache(), color: couleurs[b], size: 0.34, transparent: true, opacity: 0, depthWrite: false,
+      });
+      const points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      scene.add(points);
+      const duree = 1700;
+      anim(duree, (t) => {
+        const s = (t * duree) / 1000;
+        const elan = (1 - Math.exp(-s * 3.5)) / 3.5;   // l'air freine l'étincelle
+        const chute = 0.55 * s * s;
+        vitesses.forEach((v, i) => {
+          positions[i * 3] = centre.x + v.x * elan;
+          positions[i * 3 + 1] = centre.y + v.y * elan - chute;
+          positions[i * 3 + 2] = centre.z + v.z * elan;
+        });
+        geo.attributes.position.needsUpdate = true;
+        mat.opacity = t < 0.04 ? t / 0.04 : 1 - Math.max(0, (t - 0.45) / 0.55) ** 1.5;
+        mat.size = 0.34 * (1 - t * 0.55);
+      }, delai + b * 380).then(() => {
+        scene.remove(points);
+        geo.dispose();
+        mat.dispose();
+      });
+    }
+  }
 
   function vente(uid, ji) { ventes.set(uid, ji); }
 
@@ -3834,6 +3975,7 @@ const Table3D = (() => {
     plateauGroupe.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
     mats.forEach((m) => { m.transparent = true; m.opacity = 0; m.needsUpdate = true; });
     plateauGroupe.visible = true;
+    Sons.jouer('poser', 700, { volume: 1.4, vitesse: 0.8 });   // plateau : plus lourd et plus grave
     return anim(1100, (t) => {
       plateauGroupe.position.y = 1.5 * (1 - sortie3(t));
       mats.forEach((m) => { m.opacity = Math.min(1, t * 1.6); });
@@ -3860,6 +4002,7 @@ const Table3D = (() => {
         .then(() => anim(380, (t) => { p.position.y = y + h * (1 - t * t); p.rotation.x = 0; }))
         .then(() => {
           impact(p.position);
+          Sons.jouer('poser');
           return anim(300, (t) => { p.position.y = y + Math.sin(t * Math.PI) * 0.06; });
         });
     }));
@@ -3930,6 +4073,8 @@ const Table3D = (() => {
       };
       const h = 3.5;
       poser(0, h);
+      Sons.jouer('tapisTombe', i * 200 + 650 * 0.75);
+      Sons.jouer('tapisDeroule', i * 200 + 650);
       return anim(650, (k) => {
         r.visible = true;
         poser(0, k < 0.75 ? h * (1 - (k / 0.75) ** 2) : 0.08 * Math.sin(((k - 0.75) / 0.25) * Math.PI));
@@ -4155,6 +4300,7 @@ const Table3D = (() => {
       const echelle = (e.sortie ? 1 - t * 0.7 : 1) * (1 + e.lift * 0.25);
       e.obj.scale.setScalar(echelle);
       if (int) int.scale.setScalar(int.scale.x + (u.k - int.scale.x) * (1 - Math.exp(-dt / 250)));
+      if (u.construction) animerConstruction(u, maintenant);
       if (u.apport) u.apport.position.y = u.hauteur * int.scale.x + u.apport.scale.y * 0.75;
       if (t >= 1 && e.fin) { const f = e.fin; e.fin = null; f(e); }
     }
