@@ -205,40 +205,12 @@
 
     hud.innerHTML = `
       <h2>${j.nom}</h2>
+      <span class="or" data-or title="Pièces">${piece(j.or)}</span>
+      <span class="bouclier" title="Boucliers de l'Âge">${icone('guerre', "Boucliers de l'Âge", '⚔')} ${j.boucliersAge}</span>
+      <span class="pv" title="Points estimés">${pv(Jeu.score(ji).total)}</span>
       <span class="hud-groupe"><span class="label">Production</span>${fixe}${choix}${fixe || choix ? '' : '<span class="vide">aucune</span>'}</span>
       <span class="hud-groupe"><span class="label">Achat</span>${prix}</span>
       <span class="hud-groupe"><span class="label">Science</span>${sciences}${decs}</span>`;
-
-    const stats = compteursHud(place);
-    const valeurs = { or: j.or, bouclier: j.boucliersAge, pv: Jeu.score(ji).total };
-    COMPTEURS.forEach((c) => {
-      const el = $(`.compteur-${c.cle}`, stats);
-      $('b', el).textContent = valeurs[c.cle];
-      el.title = `${valeurs[c.cle]} ${c.titre}`;
-    });
-    $('h2', hud).after(stats);
-  }
-
-  // Compteurs du bandeau : petit modèle 3D animé, le nombre en surimpression.
-  // Créés une fois par bandeau puis réinsérés à chaque rendu, pour ne pas relancer les modèles.
-  const COMPTEURS = [
-    { cle: 'or', modele: 'or', titre: 'pièce(s)' },
-    { cle: 'bouclier', modele: 'guerre', titre: "bouclier(s) gagné(s) pendant l'Âge" },
-    { cle: 'pv', modele: 'pv', titre: 'point(s) de victoire estimé(s)' },
-  ];
-  const compteurs = {};
-
-  function compteursHud(place) {
-    if (!compteurs[place]) {
-      const el = elem(`<span class="compteurs">${COMPTEURS.map((c) =>
-        `<span class="compteur compteur-${c.cle}"${c.cle === 'or' ? ' data-or' : ''}><b></b></span>`).join('')}</span>`);
-      const taille = Math.round(40 * Math.min(2, window.devicePixelRatio || 1));
-      COMPTEURS.forEach((c) => {
-        if (Icones.rognee(c.modele)) $(`.compteur-${c.cle}`, el).prepend(Icones.vivante(c.modele, taille));
-      });
-      compteurs[place] = el;
-    }
-    return compteurs[place];
   }
 
   function renderJournal(s) {

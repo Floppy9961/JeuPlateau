@@ -86,19 +86,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .hud.active { box-shadow: inset 0 0 0 2px var(--accent); }
 .hud h2 { margin: 0; font-size: 16px; }
 .hud.active h2 { color: var(--accent); }
-/* Compteurs : modèle 3D animé avec le nombre par-dessus */
-.compteurs { display: inline-flex; align-items: center; gap: 10px; }
-.compteur { position: relative; width: 40px; height: 40px; flex: none; }
-.compteur canvas { width: 100%; height: 100%; display: block; }
-.compteur b {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 17px; font-weight: 900; color: #fff;
-  text-shadow: 0 0 3px #2a1a04, 0 0 2px #2a1a04, 0 0 1px #2a1a04, 0 1px 2px #000;
-  pointer-events: none;
-}
-.compteur-or b { padding-top: 4px; }
-.compteur-bouclier b { padding-top: 2px; }
+.hud .pv, .hud .bouclier { font-weight: 700; }
 .hud-groupe { display: inline-flex; align-items: center; gap: 4px; }
 .hud .label { color: var(--texte-doux); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
 .prod, .prix { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
@@ -316,7 +304,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   font-size: 12px; font-weight: 900; color: #fff;
   text-shadow: 0 0 3px #2a1a04, 0 0 2px #2a1a04, 0 0 1px #2a1a04;
 }
+.hud .or .piece-icone, .hud .pv .piece-icone { width: 36px; height: 36px; }
+.hud .or .piece-icone b, .hud .pv .piece-icone b { font-size: 16px; }
 .pv-icone b { padding-top: 0; }
+.hud .bouclier .res-icone { width: 26px; height: 26px; }
 .bouclier .res-icone { width: 22px; height: 22px; margin-right: 1px; }
 .carte.grande .piece-icone { width: 32px; height: 32px; }
 .res-icone {
@@ -337,8 +328,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   background: radial-gradient(circle at 35% 35%, #ffe08a, var(--or) 60%, #a77d1c);
   color: #3a2a06; font-size: 10px; font-weight: 800;
 }
+.hud .or .piece { min-width: 26px; height: 26px; font-size: 13px; }
 .pv { color: #a77d1c; font-weight: 700; }
+.hud .pv { color: var(--accent); }
 .bouclier { color: var(--rouge); letter-spacing: -2px; }
+.hud .bouclier { color: #ff7a6e; letter-spacing: 0; }
 .carte .sym { font-size: 16px; color: var(--vert); }
 
 /* ---------- Journal ---------- */
