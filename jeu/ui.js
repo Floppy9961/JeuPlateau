@@ -86,6 +86,8 @@
       case 'adversairePerd': return `Adversaire −${e.n}`;
       case 'bonusVente': return `Vente +${e.n}`;
       case 'orParNouvelleEtape': return `${piece(e.n)} par nouveau monument`;
+      case 'defausseAdverse': return `Défausse 1 carte ${coul(e.couleurs)} adverse`;
+      case 'construireDefausse': return 'Construit 1 carte de la défausse';
       case 'choix': return e.res.map(iconeRes).join('/');
       default: return '';
     }
@@ -195,6 +197,8 @@
       draftMonuments: () => `${s.joueurs[s.courant].nom} choisit un monument`,
       jeu: () => `Au tour de <b>${s.joueurs[s.courant].nom}</b>`,
       decouverte: () => `${s.joueurs[s.courant].nom} choisit une découverte`,
+      defausseAdverse: () => `${s.joueurs[s.courant].nom} fait défausser une carte`,
+      construireDefausse: () => `${s.joueurs[s.courant].nom} puise dans la défausse`,
       choixPremier: () => `${s.joueurs[s.choisisseur].nom} choisit qui commence`,
       fin: () => 'Partie terminée',
     }[s.phase]();
@@ -206,7 +210,7 @@
     const j = s.joueurs[ji];
     const hud = $('#hud-' + place);
     hud.dataset.joueur = ji;
-    hud.classList.toggle('active', s.courant === ji && (s.phase === 'jeu' || s.phase === 'decouverte'));
+    hud.classList.toggle('active', s.courant === ji && ['jeu', 'decouverte', 'defausseAdverse', 'construireDefausse'].includes(s.phase));
 
     const prod = Jeu.production(j);
     const fixe = RESSOURCES.filter((r) => prod.fixe[r])
@@ -251,6 +255,7 @@
     if (enIntro) return;
     if (s.phase === 'draftMonuments') return modaleDraft(s);
     if (s.phase === 'decouverte') return modaleDecouverte(s);
+    if (s.phase === 'defausseAdverse' || s.phase === 'construireDefausse') return modaleChoixCarte(s);
     if (s.phase === 'choixPremier') return modalePremier(s);
     if (s.phase === 'fin') return modaleFin(s);
     if (s.phase === 'jeu' && selection) return modaleAction(s);
@@ -286,6 +291,24 @@
       </div>`);
     m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
       Jeu.choisirDecouverte(+b.dataset.i);
+      render();
+    }));
+  }
+
+  // Monument qui fait choisir une carte : à défausser chez l'adversaire, ou à construire depuis la défausse.
+  function modaleChoixCarte(s) {
+    const titre = s.phase === 'defausseAdverse'
+      ? `${s.joueurs[s.courant].nom} choisit une carte de ${s.joueurs[1 - s.courant].nom} à défausser`
+      : `${s.joueurs[s.courant].nom} construit gratuitement une carte de la défausse`;
+    const m = ouvrirModale(`
+      <h2>${titre}</h2>
+      <div class="choix-liste">${Jeu.cartesAuChoix().map((c) => `
+        <button class="tuile tuile-carte" data-uid="${c.uid}">
+          <img class="vignette-carte" src="${Table3D.imageCarte(c)}" alt="${c.name}"><b>${c.name}</b>
+        </button>`).join('')}
+      </div>`);
+    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
+      Jeu.choisirCarte(b.dataset.uid);
       render();
     }));
   }
@@ -329,7 +352,7 @@
 
   function modaleAction(s) {
     const { r, k } = selection;
-    const carte = s.allees[r][k].carte;
+    const carte = s.pyramide[r][k].carte;
     const ji = s.courant;
     const j = s.joueurs[ji];
     const cc = Jeu.calculerCout(ji, carte.cout, carte);
@@ -365,7 +388,7 @@
     const s = Jeu.etat();
     const { r, k } = selection;
     const ji = s.courant;
-    const carte = s.allees[r][k].carte;
+    const carte = s.pyramide[r][k].carte;
     fermerModale();
     selection = null;
     // La table 3D anime elle-même le trajet de la carte ; une carte vendue file vers les pièces du vendeur.
@@ -395,16 +418,13 @@
     const s = Jeu.etat();
     if (s.phase === 'draftMonuments') return Jeu.choisirMonument(0);
     if (s.phase === 'decouverte') return Jeu.choisirDecouverte(0);
+    if (s.phase === 'defausseAdverse' || s.phase === 'construireDefausse') return Jeu.choisirCarte(Jeu.cartesAuChoix()[0].uid);
     if (s.phase === 'choixPremier') return Jeu.choisirPremier(s.choisisseur);
     if (s.phase !== 'jeu') return false;
     const acc = [];
-    s.allees.forEach((a, r) => {
-      if (!a.length) return;
-      acc.push([r, 0]);
-      if (a.length > 1) acc.push([r, a.length - 1]);
-    });
+    s.pyramide.forEach((rangee, r) => rangee.forEach((e, k) => { if (Jeu.estAccessible(r, k)) acc.push([r, k]); }));
     const [r, k] = acc[Math.floor(Math.random() * acc.length)];
-    const carte = s.allees[r][k].carte;
+    const carte = s.pyramide[r][k].carte;
     if (Jeu.calculerCout(s.courant, carte.cout, carte).possible) return Jeu.jouer(r, k, 'construire');
     Table3D.vente(carte.uid, s.courant);
     return Jeu.jouer(r, k, 'vendre');
@@ -600,48 +620,45 @@
 
   // ---------- Bibliothèque ----------
 
-  // Toutes les cartes, par Âge, dessinées comme sur le marché. Chaque modèle 3D est un rendu :
-  // on affiche d'abord la carte sans modèle, puis on la remplace dès que son modèle est prêt.
-  const BIBLIO = { I: AGE_I, II: AGE_II, III: AGE_III, G: GUILDES };
-  const imagesBiblio = new Map();
-  let ongletBiblio = 'I';
-  let rendusBiblio = 0;   // change à chaque onglet : un remplissage en cours s'arrête
+  // Quatre livres posés sur la cheminée (Âges I, II, III et X : guildes, monuments, découvertes).
+  // Le livre voisin s'ouvre depuis les côtés de l'écran ; Retour (ou Échap) range le livre, puis revient à la table.
+  const Biblio = Table3D.biblio;
+  const LIVRES = Biblio.LIVRES;
 
-  async function afficherBiblio(age) {
-    ongletBiblio = age;
-    const tour = ++rendusBiblio;
-    document.querySelectorAll('.biblio-onglets button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.age === age)));
-    const cartes = BIBLIO[age];
-    $('#biblio-compte').textContent = `${cartes.length} cartes`;
-    const grille = $('#biblio-grille');
-    grille.innerHTML = '';
-    grille.scrollTop = 0;
-    const imgs = cartes.map((c) => {
-      const fig = document.createElement('figure');
-      fig.className = 'biblio-carte';
-      const img = new Image();
-      img.alt = c.name;
-      img.src = imagesBiblio.get(c.id) || Table3D.imageCarte(c);
-      fig.append(img);
-      grille.append(fig);
-      return img;
-    });
-    for (let i = 0; i < cartes.length; i++) {
-      const c = cartes[i];
-      if (!imagesBiblio.has(c.id)) {
-        imagesBiblio.set(c.id, await Table3D.imageCarteComplete(c));
-        await new Promise((r) => setTimeout(r, 0));   // laisse la page respirer entre deux rendus
-      }
-      if (tour !== rendusBiblio) return;
-      imgs[i].src = imagesBiblio.get(c.id);
-    }
+  function boutonLivre(b, l) {
+    b.hidden = !l;
+    if (!l) return;
+    b.dataset.livre = l.id;
+    b.title = `Ouvrir le livre ${l.titre}`;
+    b.innerHTML = `<span class="chiffre chiffre-${l.id}">${l.id}</span><small>${l.titre}</small>`;
   }
 
+  function majBiblio(e) {
+    document.body.classList.toggle('biblio', e.actif);
+    $('#btn-bibliotheque').setAttribute('aria-pressed', String(e.actif));
+    $('#biblio-ui').hidden = !e.actif || e.retour;
+    const i = LIVRES.findIndex((l) => l.id === e.ouvert);
+    boutonLivre($('#biblio-prec'), i > 0 ? LIVRES[i - 1] : null);
+    boutonLivre($('#biblio-suiv'), i >= 0 && i < LIVRES.length - 1 ? LIVRES[i + 1] : null);
+    $('#biblio-retour').title = e.ouvert ? 'Ranger le livre (Échap)' : 'Revenir à la table (Échap)';
+    $('#biblio-aide').hidden = !!e.ouvert;
+    $('#biblio-pages').hidden = !e.ouvert || !e.pret;
+    $('#biblio-num').textContent = `${e.planche + 1} / ${e.planches}`;
+    const [prec, suiv] = $('#biblio-pages').querySelectorAll('button');
+    prec.disabled = e.planche <= 0;
+    suiv.disabled = e.planche >= e.planches - 1;
+  }
+  Biblio.surChangement(majBiblio);
+
   $('#btn-bibliotheque').addEventListener('click', () => {
-    $('#bibliotheque').showModal();
-    afficherBiblio(ongletBiblio);
+    if (Biblio.etat().actif) return Biblio.quitter();
+    selection = null;
+    fermerModale();
+    Biblio.entrer();
   });
-  document.querySelectorAll('.biblio-onglets button').forEach((b) => b.addEventListener('click', () => afficherBiblio(b.dataset.age)));
+  $('#biblio-retour').addEventListener('click', () => Biblio.retour());
+  ['#biblio-prec', '#biblio-suiv'].forEach((s) => $(s).addEventListener('click', (e) => Biblio.ouvrir(e.currentTarget.dataset.livre)));
+  $('#biblio-pages').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => Biblio.tourner(Number(b.dataset.sens))));
 
   $('#btn-regles').addEventListener('click', () => $('#regles').showModal());
   const majBoutonSon = () => {
@@ -660,6 +677,13 @@
   });
   document.addEventListener('keydown', (e) => {
     if (enIntro) return;
+    if (Biblio.etat().actif) {
+      if (document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape' && !e.repeat) Biblio.retour();
+      const sens = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (sens) { e.preventDefault(); Biblio.tourner(sens); }
+      return;
+    }
     if (e.key === 'Escape' && selection) { selection = null; fermerModale(); }
     // A / E (clavier AZERTY) : vue précédente / suivante.
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest('input, textarea, select')) return;

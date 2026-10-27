@@ -26,6 +26,18 @@
   <!-- Le plateau en 3D. Clic droit maintenu : tourner autour du plateau. -->
   <main id="scene">
     <div id="aide-camera">Clic gauche : choisir une carte · Clic droit maintenu : tourner la caméra · A / E : changer de vue</div>
+    <!-- Bibliothèque : les quatre livres de la cheminée (toutes les cartes du jeu). -->
+    <div id="biblio-ui" hidden>
+      <button id="biblio-retour" class="biblio-retour">Retour</button>
+      <button id="biblio-prec" class="biblio-livre gauche" hidden></button>
+      <button id="biblio-suiv" class="biblio-livre droite" hidden></button>
+      <div id="biblio-pages" hidden>
+        <button data-sens="-1" aria-label="Page précédente">‹</button>
+        <span id="biblio-num"></span>
+        <button data-sens="1" aria-label="Page suivante">›</button>
+      </div>
+      <p id="biblio-aide">Choisis un livre</p>
+    </div>
   </main>
 
   <div id="hud-pres" class="hud"></div>
@@ -55,11 +67,11 @@
   <dialog id="regles">
     <h2>Règles en bref</h2>
     <p><b>But :</b> trois façons de gagner. <b>Armée</b> : le pion atteint la capitale adverse.
-      <b>Savoir</b> : posséder 3 découvertes. Sinon, <b>points</b> à la fin de l'Âge III.</p>
+      <b>Savoir</b> : réunir les 6 symboles scientifiques différents. Sinon, <b>points</b> à la fin de l'Âge III.</p>
     <p><b>Mise en place :</b> chacun reçoit 7 pièces, puis on tire 4 monuments : J1 en prend 1, J2 en prend 2, J1 reçoit le dernier.
-      On en tire 4 autres et on recommence dans l'ordre inverse : chacun a 4 monuments.</p>
-    <p><b>Le marché :</b> chaque Âge, 18 cartes en 3 allées de 6. Seules les cartes aux deux bouts d'une allée
-      peuvent être prises. Aux Âges II et III, certaines cartes sont cachées jusqu'à ce qu'elles arrivent au bout.</p>
+      On en tire 4 autres et on recommence dans l'ordre inverse : chacun a 4 monuments (8 des 12 monuments servent à chaque partie).</p>
+    <p><b>Le marché :</b> chaque Âge, 20 cartes en rangées qui se chevauchent : pyramide à l'Âge I, pyramide renversée à l'Âge II, double losange à l'Âge III. Seules les cartes libres,
+      que plus aucune carte ne recouvre, peuvent être prises. Certaines rangées sont cachées : leurs cartes se retournent une fois libérées.</p>
     <p><b>À ton tour</b>, prends une carte accessible et :</p>
     <ul>
       <li><b>Construis-la</b> en payant son coût (pièces à la banque, ressources produites ou achetées) ;</li>
@@ -77,21 +89,6 @@
     <form method="dialog"><button>Fermer</button></form>
   </dialog>
 
-  <!-- Toutes les cartes du jeu, telles qu'elles apparaissent sur le marché. -->
-  <dialog id="bibliotheque" aria-labelledby="biblio-titre">
-    <div class="biblio-entete">
-      <h2 id="biblio-titre">Bibliothèque</h2>
-      <div class="biblio-onglets" role="tablist">
-        <button role="tab" data-age="I">Âge I</button>
-        <button role="tab" data-age="II">Âge II</button>
-        <button role="tab" data-age="III">Âge III</button>
-        <button role="tab" data-age="G">Guildes</button>
-      </div>
-      <span id="biblio-compte"></span>
-      <form method="dialog"><button class="biblio-fermer" aria-label="Fermer la bibliothèque">✕</button></form>
-    </div>
-    <div id="biblio-grille"></div>
-  </dialog>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="sons.js"></script>

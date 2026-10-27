@@ -83,7 +83,7 @@ const AGE_II = [
   carte('II', 'rouge', 'Catapultes', { pierre: 1, bois: 1, papyrus: 1 }, { bat: 2 }, ['Machines de siège']),
   carte('II', 'rouge', "Place d'armes", { argile: 2, verre: 1 }, { bat: 2 }, ['Cirque']),
   carte('II', 'vert', 'Grand observatoire', { verre: 2, bois: 1 }, { pv: 1, sci: 'astre' }),
-  carte('II', 'vert', 'Hospice', { argile: 2, pierre: 1 }, { pv: 2, sci: 'astre' }),
+  carte('II', 'vert', 'Hospice', { argile: 2, pierre: 1 }, { pv: 2, sci: 'fiole' }),
   carte('II', 'vert', 'Fonderie savante', { bois: 1, papyrus: 2 }, { pv: 1, sci: 'engrenage' }),
   carte('II', 'vert', 'Bibliothèque des sables', { pierre: 1, bois: 1, verre: 1 }, { pv: 2, sci: 'parchemin' }),
   carte('II', 'jaune', 'Caravane', { or: 2, verre: 1, papyrus: 1 }, { choix: ['bois', 'argile', 'pierre'] }),
@@ -139,16 +139,16 @@ function etape(cout, g = {}) {
 
 const MONUMENTS = [
   { id: 'm1', nom: 'Phare des marées', modele3d: null, etapes: [
-    etape({ pierre: 1, bois: 1, verre: 1 }, { or: 4, effets: [{ type: 'rejouer' }] }),
+    etape({ pierre: 1, bois: 1, verre: 1 }, { or: 4, pv: 1, effets: [{ type: 'rejouer' }] }),
   ] },
   { id: 'm2', nom: 'Forteresse du col', modele3d: null, etapes: [
-    etape({ pierre: 2, argile: 1, verre: 1 }, { bat: 2, pv: 3 }),
+    etape({ pierre: 2, argile: 1, verre: 1 }, { bat: 2, pv: 2 }),
   ] },
   { id: 'm3', nom: 'Grande bibliothèque', modele3d: null, etapes: [
     etape({ papyrus: 2, bois: 1, verre: 1 }, { pv: 2, effets: [{ type: 'decouverte' }] }),
   ] },
   { id: 'm4', nom: 'Jardins flottants', modele3d: null, etapes: [
-    etape({ argile: 2, bois: 1, papyrus: 1 }, { pv: 6 }),
+    etape({ argile: 2, bois: 1, papyrus: 1 }, { pv: 7 }),
   ] },
   { id: 'm5', nom: 'Colosse de bronze', modele3d: null, etapes: [
     etape({ argile: 3, verre: 1 }, { bat: 1, or: 3, pv: 3 }),
@@ -161,6 +161,18 @@ const MONUMENTS = [
   ] },
   { id: 'm8', nom: 'Tour astronomique', modele3d: null, etapes: [
     etape({ verre: 2, pierre: 1, papyrus: 1 }, { pv: 3, effets: [{ type: 'rejouer' }] }),
+  ] },
+  { id: 'm9', nom: 'Arènes de sable', modele3d: null, etapes: [
+    etape({ pierre: 2, argile: 1, bois: 1 }, { bat: 1, pv: 2, effets: [{ type: 'defausseAdverse', couleurs: ['marron', 'gris'] }] }),
+  ] },
+  { id: 'm10', nom: 'Aqueduc royal', modele3d: null, etapes: [
+    etape({ pierre: 2, bois: 1, verre: 1 }, { pv: 2, effets: [{ type: 'choix', res: ['bois', 'argile', 'pierre'] }] }),
+  ] },
+  { id: 'm11', nom: 'Chantier naval', modele3d: null, etapes: [
+    etape({ bois: 2, argile: 1, verre: 1, papyrus: 1 }, { pv: 1, effets: [{ type: 'construireDefausse' }] }),
+  ] },
+  { id: 'm12', nom: 'Sanctuaire des oracles', modele3d: null, etapes: [
+    etape({ pierre: 1, verre: 1, papyrus: 2 }, { effets: [{ type: 'pvParCarte', couleurs: ['bleu'], n: 1, cible: 'moi' }] }),
   ] },
 ];
 

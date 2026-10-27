@@ -1,16 +1,29 @@
 // Moteur du jeu : état, règles et actions. Aucun accès au DOM ici.
 const Jeu = (() => {
   const OR_DEPART = 7;
-  const CARTES_PAR_AGE = 18;          // 3 allées de 6 cartes
+  // Le marché : 20 cartes en rangées, listées du fond jusqu'à la rangée libre au départ.
+  // Une rangée est la liste des positions x de ses cartes (en largeurs de carte, 0 au centre).
+  // Chaque carte est recouverte par les cartes de la rangée suivante décalées d'une demi-carte ;
+  // elle se prend une fois libérée. Âge I : pyramide ; Âge II : pyramide renversée ;
+  // Âge III : deux losanges reliés par une paire de cartes écartées.
+  const centree = (n) => Array.from({ length: n }, (_, k) => k - (n - 1) / 2);
+  const RANGEES = {
+    1: [2, 3, 4, 5, 6].map(centree),
+    2: [6, 5, 4, 3, 2].map(centree),
+    3: [centree(2), centree(3), centree(4), [-1, 1], centree(4), centree(3), centree(2)],
+  };
+  const CARTES_PAR_AGE = 20;
+  const GUILDES_PAR_AGE = 3;
   const SEUIL_CAPITALE = 9;           // le pion atteint la capitale adverse : victoire militaire
   const PILLAGES = [{ seuil: 3, perte: 2 }, { seuil: 6, perte: 5 }];
-  const DECOUVERTES_VICTOIRE = 3;     // 3 découvertes : victoire du Savoir
+  const SYMBOLES_VICTOIRE = Object.keys(SYMBOLES).length; // les 6 symboles différents : victoire du Savoir
   // Draft en 2 manches de 4 monuments : J1 en prend 1, J2 en prend 2, J1 reçoit le dernier ;
   // puis 4 nouveaux monuments, dans l'ordre inverse.
   const ORDRE_DRAFT = [0, 1, 1, 0, 1, 0, 0, 1];
   const DRAFT_MANCHE = 4;
-  // Cartes visibles (1) ou cachées (0) dans chaque allée, selon l'Âge.
-  const FACES = { 1: [1, 1, 1, 1, 1, 1], 2: [1, 1, 0, 0, 1, 1], 3: [1, 0, 0, 0, 0, 1] };
+  // Rangées visibles (1) ou cachées (0) selon l'Âge, dans le même ordre que RANGEES.
+  // Une carte cachée se retourne dès qu'elle est libérée.
+  const FACES = { 1: [1, 0, 1, 0, 1], 2: [1, 0, 1, 0, 1], 3: [1, 0, 1, 0, 1, 0, 1] };
 
   let s = null;
   let uid = 0;
@@ -33,16 +46,17 @@ const Jeu = (() => {
     const pile = melanger(DECOUVERTES);
     s = {
       age: 0,
-      phase: 'draftMonuments',      // draftMonuments | jeu | decouverte | choixPremier | fin
+      phase: 'draftMonuments',      // draftMonuments | jeu | decouverte | defausseAdverse | construireDefausse | choixPremier | fin
       courant: ORDRE_DRAFT[0],
       joueurs: noms.map((n) => ({ nom: n, or: OR_DEPART, cartes: [], monuments: [], decouvertes: [], boucliersAge: 0 })),
-      allees: [],
+      pyramide: [],               // rangées de la pointe à la base ; une carte prise laisse null
       defausse: [],
       decouvertesVisibles: pile.slice(0, 4),
       decouvertesPile: pile.slice(4),
       militaire: { pos: 0, pillages: {} },   // pos > 0 : le pion avance vers la capitale du joueur 2
       draft: { offre: [], pioche: melanger(MONUMENTS).slice(0, ORDRE_DRAFT.length), pos: 0 },
       decouvertesEnAttente: 0,
+      choixEnAttente: [],           // choix déclenchés par un monument : défausse adverse, construction depuis la défausse
       rejouer: false,
       choisisseur: null,
       fin: null,
@@ -76,10 +90,15 @@ const Jeu = (() => {
 
   // cachees : toutes les cartes face cachée, en attendant le début de l'Âge (voir demarrerAge).
   function distribuer(age, cachees = false) {
-    let paquet = age === 1 ? AGE_I : age === 2 ? AGE_II : AGE_III.concat(melanger(GUILDES).slice(0, 3));
-    paquet = melanger(paquet).slice(0, CARTES_PAR_AGE).map((c) => ({ ...c, uid: 'u' + (++uid) }));
-    s.allees = [0, 1, 2].map((r) =>
-      paquet.slice(r * 6, r * 6 + 6).map((carte, k) => ({ carte, visible: !cachees && !!FACES[age][k], slot: k })));
+    // L'Âge III garde toujours ses 3 guildes : on complète avec des cartes ordinaires.
+    let paquet = age === 1 ? melanger(AGE_I).slice(0, CARTES_PAR_AGE)
+      : age === 2 ? melanger(AGE_II).slice(0, CARTES_PAR_AGE)
+      : melanger(melanger(AGE_III).slice(0, CARTES_PAR_AGE - GUILDES_PAR_AGE).concat(melanger(GUILDES).slice(0, GUILDES_PAR_AGE)));
+    paquet = paquet.map((c) => ({ ...c, uid: 'u' + (++uid) }));
+    let i = 0;
+    s.forme = RANGEES[age];
+    s.pyramide = s.forme.map((xs, r) =>
+      xs.map((x) => ({ carte: paquet[i++], visible: !cachees && !!FACES[age][r], x })));
     s.agePose = cachees ? age : null;
   }
 
@@ -87,7 +106,7 @@ const Jeu = (() => {
     s.age = age;
     // Marché déjà posé face cachée : on retourne les cartes qui doivent être visibles.
     if (s.agePose === age) {
-      s.allees.forEach((a) => a.forEach((e) => { e.visible = !!FACES[age][e.slot]; }));
+      s.pyramide.forEach((rangee, r) => rangee.forEach((e) => { e.visible = !!FACES[age][r]; }));
       s.agePose = null;
     } else {
       distribuer(age);
@@ -101,9 +120,18 @@ const Jeu = (() => {
 
   // ---------- Calculs ----------
 
+  // Indices des cartes de la rangée r + 1 qui recouvrent la carte (r, k) : celles décalées d'une demi-carte.
+  function recouvrantes(r, k) {
+    const xs = s.forme[r + 1];
+    if (!xs) return [];
+    const x = s.forme[r][k];
+    return xs.map((_, i) => i).filter((i) => Math.abs(xs[i] - x) === 0.5);
+  }
+
+  // Une carte est libre quand toutes les cartes qui la recouvrent ont été prises.
   function estAccessible(r, k) {
-    const a = s.allees[r];
-    return !!a && a.length > 0 && (k === 0 || k === a.length - 1);
+    if (!s.pyramide[r] || !s.pyramide[r][k]) return false;
+    return recouvrantes(r, k).every((i) => !s.pyramide[r + 1][i]);
   }
 
   function effetsActifs(j) {
@@ -241,16 +269,56 @@ const Jeu = (() => {
       if (e.type === 'rejouer') s.rejouer = true;
       if (e.type === 'decouverte') s.decouvertesEnAttente++;
       if (e.type === 'adversairePerd') gagnerOr(1 - ji, -e.n);
+      if (e.type === 'defausseAdverse') {
+        if (s.joueurs[1 - ji].cartes.some((c) => e.couleurs.includes(c.categorie))) s.choixEnAttente.push({ type: 'defausseAdverse', couleurs: e.couleurs });
+        else log(`${nom(1 - ji)} n'a aucune carte à défausser.`);
+      }
+      if (e.type === 'construireDefausse') {
+        if (s.defausse.length) s.choixEnAttente.push({ type: 'construireDefausse' });
+        else log('La défausse est vide : rien à construire.');
+      }
     });
   }
 
+  // Cartes que le joueur courant peut choisir pendant un choix de monument.
+  function cartesAuChoix() {
+    const c = s.choixEnAttente[0];
+    if (!c) return [];
+    if (c.type === 'defausseAdverse') return s.joueurs[1 - s.courant].cartes.filter((x) => c.couleurs.includes(x.categorie));
+    return s.defausse;
+  }
+
+  // Choix d'une carte (par son uid) : défaussée chez l'adversaire, ou construite gratuitement depuis la défausse.
+  function choisirCarte(uid) {
+    const c = s.choixEnAttente[0];
+    if (!c || s.phase !== c.type) return false;
+    const ji = s.courant;
+    const carte = cartesAuChoix().find((x) => x.uid === uid);
+    if (!carte) return false;
+    s.choixEnAttente.shift();
+    if (c.type === 'defausseAdverse') {
+      const adv = s.joueurs[1 - ji];
+      adv.cartes.splice(adv.cartes.indexOf(carte), 1);
+      s.defausse.push(carte);
+      log(`${nom(ji)} fait défausser ${carte.name} à ${nom(1 - ji)}.`);
+    } else {
+      s.defausse.splice(s.defausse.indexOf(carte), 1);
+      s.joueurs[ji].cartes.push(carte);
+      log(`${nom(ji)} construit gratuitement ${carte.name} depuis la défausse.`);
+      appliquerGainCarte(ji, carte);
+    }
+    continuer();
+    return true;
+  }
+
   function retirerCarte(r, k) {
-    const [e] = s.allees[r].splice(k, 1);
-    const a = s.allees[r];
-    [0, a.length - 1].forEach((i) => {
-      if (a[i] && !a[i].visible) {
-        a[i].visible = true;
-        evt({ type: 'revele', uid: a[i].carte.uid });
+    const e = s.pyramide[r][k];
+    s.pyramide[r][k] = null;
+    // Les cartes cachées libérées par ce retrait se retournent.
+    if (r > 0) s.pyramide[r - 1].forEach((d, i) => {
+      if (d && !d.visible && estAccessible(r - 1, i)) {
+        d.visible = true;
+        evt({ type: 'revele', uid: d.carte.uid });
       }
     });
     return e.carte;
@@ -263,7 +331,7 @@ const Jeu = (() => {
     if (s.phase !== 'jeu' || !estAccessible(r, k)) return false;
     const ji = s.courant;
     const j = s.joueurs[ji];
-    const carte = s.allees[r][k].carte;
+    const carte = s.pyramide[r][k].carte;
     s.rejouer = false;
 
     if (action === 'construire') {
@@ -321,14 +389,18 @@ const Jeu = (() => {
   }
 
   function continuer() {
-    const savant = s.joueurs.findIndex((j) => j.decouvertes.length >= DECOUVERTES_VICTOIRE);
+    const savant = s.joueurs.findIndex((j) => Object.keys(symboles(j)).length >= SYMBOLES_VICTOIRE);
     if (savant >= 0) return terminer(savant, 'savoir');
+    if (s.choixEnAttente.length) {
+      s.phase = s.choixEnAttente[0].type;
+      return;
+    }
     if (s.decouvertesEnAttente > 0 && s.decouvertesVisibles.length > 0) {
       s.phase = 'decouverte';
       return;
     }
     s.decouvertesEnAttente = 0;
-    if (s.allees.every((a) => a.length === 0)) return finAge();
+    if (s.pyramide.every((rangee) => rangee.every((e) => !e))) return finAge();
     if (s.rejouer) log(`${nom(s.courant)} rejoue.`);
     else s.courant = 1 - s.courant;
     s.rejouer = false;
@@ -391,7 +463,10 @@ const Jeu = (() => {
       tresor: Math.floor(j.or / 3),
       monuments: 0, batiments: 0, guildes: 0, decouvertes: 0, bleus: 0,
     };
-    j.monuments.forEach((m) => m.def.etapes.slice(0, m.construites).forEach((e) => { r.monuments += e.gain.pv; }));
+    j.monuments.forEach((m) => m.def.etapes.slice(0, m.construites).forEach((e) => {
+      r.monuments += e.gain.pv;
+      e.gain.effets.forEach((x) => { r.monuments += pvEffet(x, j, adv); });
+    }));
     j.cartes.forEach((c) => {
       r.batiments += c.gain.points.victoire;
       if (c.categorie === 'bleu') r.bleus += c.gain.points.victoire;
@@ -424,7 +499,7 @@ const Jeu = (() => {
   }
 
   return {
-    nouvellePartie, choisirMonument, jouer, choisirDecouverte, choisirPremier,
+    nouvellePartie, choisirMonument, jouer, choisirDecouverte, choisirPremier, choisirCarte, cartesAuChoix,
     etat: () => s,
     estAccessible, calculerCout, production, prixAchat, prixVente, estChainee, symboles, score,
     ORDRE_DRAFT, SEUIL_CAPITALE, PILLAGES,

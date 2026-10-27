@@ -17,14 +17,22 @@ MISE EN PLACE
 
 LE MARCHÉ (À CHAQUE ÂGE)
 ------------------------
-- Il y a 3 Âges. À chaque Âge, on pose 18 cartes en 3 allées de 6.
-- Cartes visibles selon l'Âge :
-    Âge I   : toutes face visible.
-    Âge II  : les 2 cartes de chaque bout visibles, les 2 du milieu cachées.
-    Âge III : seules les cartes des extrémités sont visibles.
-- On ne peut prendre qu'une carte au bout d'une allée (la première ou la
-  dernière). Une carte cachée qui arrive à un bout se retourne.
-- L'Âge III contient 3 guildes (violettes) tirées au hasard parmi 7.
+- Il y a 3 Âges. À chaque Âge, on pose 20 cartes en rangées qui se
+  chevauchent. Chaque carte est à moitié recouverte par les cartes de la
+  rangée posée par-dessus, décalées d'une demi-carte.
+- On ne peut prendre qu'une carte libre : aucune carte ne la recouvre plus.
+- Forme et rangées visibles selon l'Âge (de la rangée libre au départ
+  jusqu'à la dernière) :
+    Âge I   : pyramide, base libre de 6 cartes.
+              6 visibles, 5 cachées, 4 visibles, 3 cachées, 2 visibles.
+    Âge II  : pyramide renversée, pointe libre de 2 cartes.
+              2 visibles, 3 cachées, 4 visibles, 5 cachées, 6 visibles.
+    Âge III : deux losanges reliés par 2 cartes écartées, 2 cartes libres.
+              2 visibles, 3 cachées, 4 visibles, 2 cachées, 4 visibles,
+              3 cachées, 2 visibles.
+  Une carte cachée se retourne dès qu'elle devient libre.
+- L'Âge III contient toujours 3 guildes (violettes) tirées au hasard
+  parmi 7, mélangées avec 17 autres cartes.
 
 
 LE TOUR : PRENDRE UNE CARTE ET CHOISIR UNE ACTION
@@ -116,24 +124,43 @@ d'égalité sur la piste, c'est le dernier joueur à avoir joué qui choisit.
 
 LES MONUMENTS
 -------------
-Chaque monument se bâtit en une seule fois, avec un gain immédiat.
+Il y a 12 monuments. À chaque partie, 8 sont tirés pour le choix des
+monuments ; les 4 autres restent dans la boîte. Chaque monument se bâtit
+en une seule fois, avec un gain immédiat.
 
-  Monument            Coût                          Gain
-  Phare des marées    pierre, bois, verre           4 pièces, rejouer
-  Forteresse du col   2 pierre, argile, verre       2 boucliers, 3 PV
-  Grande bibliothèque 2 papyrus, bois, verre        2 PV, une découverte
-  Jardins flottants   2 argile, bois, papyrus       6 PV
-  Colosse de bronze   3 argile, verre               1 bouclier, 3 pièces, 3 PV
-  Bazar éternel       bois, verre, papyrus          4 pièces, réduction de commerce
-  Nécropole           2 pierre, argile, papyrus     4 PV, l'adversaire perd 3 pièces
-  Tour astronomique   2 verre, pierre, papyrus      3 PV, rejouer
+  Monument               Coût                            Gain
+  Phare des marées       pierre, bois, verre             4 pièces, 1 PV, rejouer
+  Forteresse du col      2 pierre, argile, verre         2 boucliers, 2 PV
+  Grande bibliothèque    2 papyrus, bois, verre          2 PV, une découverte
+  Jardins flottants      2 argile, bois, papyrus         7 PV
+  Colosse de bronze      3 argile, verre                 1 bouclier, 3 pièces, 3 PV
+  Bazar éternel          bois, verre, papyrus            4 pièces, réduction de commerce
+  Nécropole              2 pierre, argile, papyrus       4 PV, l'adversaire perd 3 pièces
+  Tour astronomique      2 verre, pierre, papyrus        3 PV, rejouer
+  Arènes de sable        2 pierre, argile, bois          1 bouclier, 2 PV ; l'adversaire
+                                                         défausse une de ses cartes
+                                                         marron ou grises (au choix de
+                                                         celui qui bâtit)
+  Aqueduc royal          2 pierre, bois, verre           2 PV ; produit chaque tour 1 bois,
+                                                         argile ou pierre au choix
+  Chantier naval         2 bois, argile, verre, papyrus  1 PV ; construit gratuitement une
+                                                         carte de la défausse
+  Sanctuaire des oracles pierre, verre, 2 papyrus        fin de partie : 1 PV par carte
+                                                         bleue de sa cité
+
+- La production de l'Aqueduc ne compte pas dans le prix que paie
+  l'adversaire pour acheter des ressources.
+- Si l'adversaire n'a aucune carte marron ou grise, ou si la défausse est
+  vide, l'effet correspondant est perdu.
 
 
 FIN DE PARTIE : 3 FAÇONS DE GAGNER
 ----------------------------------
 1. Suprématie militaire : le pion atteint la case 9 (la capitale adverse)
    en fin d'Âge. Victoire immédiate.
-2. Suprématie du Savoir : avoir 3 découvertes. Victoire immédiate.
+2. Suprématie du Savoir : réunir les 6 symboles scientifiques différents
+   (astre, fiole, engrenage, compas, parchemin, balance) dans sa cité.
+   Victoire immédiate. Les découvertes ne comptent pas pour cette victoire.
 3. Décompte civil à la fin de l'Âge III. Le plus de PV gagne :
     * Militaire : 2 / 5 / 10 PV si le pion est à 1+ / 3+ / 6+ cases chez
       l'adversaire.

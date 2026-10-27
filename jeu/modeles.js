@@ -3733,7 +3733,155 @@ const Modeles = (() => {
         },
       ],
     },
+
+    // Arènes de sable — piste ovale ; gradins à arcades ; combattants et étendards.
+    m9: {
+      dessus: SABLE,
+      sol(g, y) {
+        const piste = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.015, 24), mat(0xe6cf98), 0, y + 0.008, -0.05);
+        piste.scale.z = 0.62;
+        g.add(piste);
+        const alea = hasard(9);
+        place(g, touffe(alea), -1.05, y, 0.55);
+        place(g, touffe(alea), 1.0, y, 0.6);
+      },
+      etapes: [
+        (g, y) => anneauArene(g, y, 0.86, 0.56, 0.3, 22, GRES),
+        (g, y) => {
+          anneauArene(g, y + 0.3, 0.92, 0.62, 0.2, 24, PIERRE_CLAIRE);
+          [-0.62, 0.62].forEach((x) => place(g, banniere(0xc23a30, 0.24), x, y + 0.5, -0.42));
+        },
+        (g, y) => {
+          place(g, soldat(0xc23a30), -0.16, y, -0.05, 0.9);
+          place(g, soldat(0x2f74c4), 0.16, y, -0.05, -0.9);
+          [-0.95, 0.95].forEach((x, i) => place(g, etendard(i ? 0x2f74c4 : 0xc23a30, 0.75), x, y, 0.1));
+        },
+      ],
+    },
+
+    // Aqueduc royal — arcades basses ; second rang d'arches ; canal d'eau qui se jette dans un bassin.
+    m10: {
+      dessus: 0x8fa266,
+      sol(g, y) {
+        const alea = hasard(14);
+        [-0.7, -0.2, 0.3].forEach((x) => place(g, arbre(0.32, alea), x, y, 0.5));
+        place(g, bassinJet(0.42), 0.88, y, 0.45);
+      },
+      etapes: [
+        (g, y) => {
+          for (let i = 0; i < 6; i++) g.add(mesh(new THREE.BoxGeometry(0.12, 0.5, 0.22), mat(GRES), -1.0 + i * 0.4, y + 0.25, -0.15));
+          for (let i = 0; i < 5; i++) {
+            const arc = mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 10, 1, false, -Math.PI / 2, Math.PI), mat(GRES), -0.8 + i * 0.4, y + 0.5, -0.15);
+            arc.rotation.x = Math.PI / 2;
+            g.add(arc);
+          }
+          g.add(mesh(new THREE.BoxGeometry(2.14, 0.08, 0.24), mat(GRES), 0, y + 0.6, -0.15));
+        },
+        (g, y) => {
+          for (let i = 0; i < 11; i++) g.add(mesh(new THREE.BoxGeometry(0.07, 0.3, 0.18), mat(PIERRE_CLAIRE), -1.0 + i * 0.2, y + 0.79, -0.15));
+          g.add(mesh(new THREE.BoxGeometry(2.14, 0.06, 0.22), mat(PIERRE_CLAIRE), 0, y + 0.97, -0.15));
+        },
+        (g, y) => {
+          [-1, 1].forEach((sz) => g.add(mesh(new THREE.BoxGeometry(2.14, 0.06, 0.03), mat(PIERRE_CLAIRE), 0, y + 1.03, -0.15 + sz * 0.095)));
+          g.add(mesh(new THREE.BoxGeometry(2.14, 0.02, 0.16), EAU(), 0, y + 1.02, -0.15));
+          // Chute d'eau au bout de l'aqueduc, jusqu'au bassin
+          g.add(mesh(new THREE.BoxGeometry(0.06, 0.95, 0.04), mat(0x8fd0f0, { transparent: true, opacity: 0.7, emissive: 0x2a6a9a, emissiveIntensity: 0.3 }), 1.1, y + 0.55, 0));
+          place(g, etendard(0x2f74c4, 0.5), -1.05, y + 1.0, -0.15);
+        },
+      ],
+    },
+
+    // Chantier naval — cale de bois au bord de l'eau ; grande coque en construction ; grue et sa charge.
+    m11: {
+      dessus: 0xb39a72,
+      sol(g, y) {
+        g.add(mesh(new THREE.BoxGeometry(2.36, 0.02, 0.55), EAU(), 0, y + 0.01, 0.42));
+        place(g, bateau(0xc23a30), -0.85, y + 0.02, 0.45, 0.2).scale.setScalar(0.55);
+      },
+      etapes: [
+        (g, y) => {
+          const cale = mesh(new THREE.BoxGeometry(0.62, 0.05, 1.1), mat(BOIS.ecorce), 0.15, y + 0.12, -0.05);
+          cale.rotation.x = 0.18;
+          g.add(cale);
+          [-1, 1].forEach((s) => g.add(mesh(new THREE.BoxGeometry(0.04, 0.06, 1.1), mat(BOIS.manche), 0.15 + s * 0.2, y + 0.17, -0.05)));
+          [0, 0.07, 0.14].forEach((dy, i) => place(g, buche(0.5, 0.035), -0.75, y + 0.035 + dy, -0.35 + i * 0.03));
+          place(g, tonneau(), -0.95, y, -0.05);
+          place(g, caisse(), -0.6, y, 0);
+        },
+        (g, y) => {
+          const coque = bateau(0xf0e6cc);
+          coque.scale.setScalar(1.7);
+          place(g, coque, 0.15, y + 0.24, -0.05, Math.PI / 2);
+          // Étais qui tiennent la coque sur la cale
+          [-1, 1].forEach((s) => [-0.3, 0.2].forEach((z) => g.add(mesh(new THREE.BoxGeometry(0.03, 0.2, 0.03), mat(BOIS.manche), 0.15 + s * 0.2, y + 0.24, z))));
+        },
+        (g, y) => {
+          const bois = mat(BOIS.ecorce);
+          g.add(mesh(new THREE.BoxGeometry(0.07, 1.25, 0.07), bois, 0.85, y + 0.625, -0.45));
+          const bras = mesh(new THREE.BoxGeometry(0.75, 0.05, 0.05), bois, 0.55, y + 1.2, -0.45);
+          bras.rotation.z = 0.12;
+          g.add(bras);
+          g.add(mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.5, 4), mat(0x3a2e22), 0.22, y + 0.92, -0.45));
+          place(g, caisse(0.16), 0.22, y + 0.6, -0.45);
+          place(g, banniere(0x2f74c4, 0.22), 0.85, y + 1.25, -0.45);
+        },
+      ],
+    },
+
+    // Sanctuaire des oracles — degrés de marbre ; rotonde de colonnes ; coupole dorée et flamme sacrée.
+    m12: {
+      dessus: 0xc8bfa9,
+      sol(g, y) {
+        const alea = hasard(21);
+        place(g, rocher(0.16, 0x8a8478, alea), -1.0, y + 0.05, -0.45);
+        place(g, rocher(0.12, 0x9a9488, alea), 1.0, y + 0.04, -0.5);
+        [-0.95, 0.95].forEach((x) => place(g, ifTaille(0.32), x, y, 0.35));
+      },
+      etapes: [
+        (g, y) => {
+          [[0.68, MARBRE_OMBRE], [0.6, MARBRE]].forEach(([r, c], i) =>
+            g.add(mesh(new THREE.CylinderGeometry(r, r + 0.03, 0.08, 20), mat(c), 0, y + 0.04 + i * 0.08, -0.12)));
+          place(g, escalier(0.5, 4, 0.04, 0.06, MARBRE), 0, y, 0.68);
+          [-0.4, 0.4].forEach((x) => place(g, flambeau(0.35), x, y, 0.62));
+        },
+        (g, y) => {
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2;
+            place(g, colonne(0.62, 0.045, MARBRE), Math.sin(a) * 0.47, y + 0.16, -0.12 + Math.cos(a) * 0.47);
+          }
+          g.add(mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 20), mat(MARBRE), 0, y + 0.82, -0.12));
+        },
+        (g, y) => {
+          place(g, domeDore(0.42), 0, y + 0.86, -0.12);
+          // Trépied et flamme de l'oracle, sous la coupole
+          [0, 1, 2].forEach((i) => {
+            const a = (i / 3) * Math.PI * 2;
+            const pied = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 4), ORD(), Math.sin(a) * 0.06, y + 0.31, -0.12 + Math.cos(a) * 0.06);
+            pied.rotation.set(Math.cos(a) * 0.25, 0, -Math.sin(a) * 0.25);
+            g.add(pied);
+          });
+          g.add(mesh(new THREE.CylinderGeometry(0.1, 0.05, 0.05, 10), ORD(), 0, y + 0.47, -0.12));
+          g.add(mesh(new THREE.ConeGeometry(0.07, 0.18, 7), LUEUR(0xff9a2a), 0, y + 0.58, -0.12));
+        },
+      ],
+    },
   };
+
+  // Anneau de gradins : blocs disposés en ovale (demi-axes rx, rz), arcades sombres côté extérieur.
+  function anneauArene(g, y, rx, rz, h, n, couleur) {
+    const m = mat(couleur), ombre = mat(OMBRE);
+    const perimetre = 2 * Math.PI * Math.sqrt((rx * rx + rz * rz) / 2);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const ry = Math.atan2(-Math.cos(a) * rz, -Math.sin(a) * rx); // le bloc suit la tangente de l'ovale
+      const bloc = mesh(new THREE.BoxGeometry(perimetre / n + 0.01, h, 0.12), m, Math.cos(a) * rx, y + h / 2, -0.05 + Math.sin(a) * rz);
+      bloc.rotation.y = ry;
+      g.add(bloc);
+      const arche = mesh(new THREE.BoxGeometry(0.07, h * 0.55, 0.01), ombre, Math.cos(a) * (rx + 0.062), y + h * 0.35, -0.05 + Math.sin(a) * (rz + 0.062));
+      arche.rotation.y = ry;
+      g.add(arche);
+    }
+  }
 
   // Matériau des parties pas encore construites
   let fantome = null;

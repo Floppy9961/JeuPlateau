@@ -5,7 +5,7 @@ const Table3D = (() => {
   const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
   const CARTE = { l: 0.64, p: 0.9, e: 0.014 };
   const PAS_X = 0.74;
-  const PAS_Z = 1.02;
+  const PAS_RANGEE = 0.55;   // écart entre deux rangées de la pyramide : les cartes se chevauchent
   const CASE = 0.22;
   const COUL = { marron: '#7a4a26', gris: '#7d8088', bleu: '#2f6db5', vert: '#2f8f4e', jaune: '#c9971f', rouge: '#b8372f', violet: '#6e3fa0' };
   const RES_COUL = { bois: '#7b4f2a', argile: '#c0602f', pierre: '#7f858c', verre: '#3aa9bd', papyrus: '#d8c48a' };
@@ -358,6 +358,8 @@ const Table3D = (() => {
       case 'adversairePerd': return `Adversaire −${e.n} or`;
       case 'bonusVente': return `Vente +${e.n}`;
       case 'orParNouvelleEtape': return `+${e.n} or par monument`;
+      case 'defausseAdverse': return `Défausse ${coul(e.couleurs)} adverse`;
+      case 'construireDefausse': return 'Construit depuis la défausse';
       case 'choix': return res(e.res);
       default: return '';
     }
@@ -1194,7 +1196,11 @@ const Table3D = (() => {
     if (e.gain.or) gains.push(txt('+'), { k: 'piece', n: e.gain.or });
     if (e.gain.bat) gains.push(...jetonsGuerre(e.gain.bat));
     if (e.gain.pv) gains.push(jetonPV(e.gain.pv));
-    e.gain.effets.forEach((x) => gains.push(jetonEffet(x) || txt(texteEffet(x), '#3a2e22', 20)));
+    e.gain.effets.forEach((x) => {
+      if (x.type === 'choix') x.res.forEach((r, i) => { if (i) gains.push(txt('/')); gains.push({ k: 'res', r }); });
+      else if (x.type === 'pvParCarte') gains.push(jetonPV(x.n), txt(`/${x.couleurs.join('/')}`, '#3a2e22', 20));
+      else gains.push(jetonEffet(x) || txt(texteEffet(x), '#3a2e22', 20));
+    });
     dessinerJetons(ctx, [txt('→', '#6a5a44', 26), ...gains], 192, 192, 30);
   }
 
@@ -1566,7 +1572,7 @@ const Table3D = (() => {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.append(renderer.domElement);
-    apercu = { el: document.createElement('div'), img: new Image(), carte: null };
+    apercu = { el: document.createElement('div'), img: new Image(), cle: null };
     apercu.el.id = 'apercu-carte';
     apercu.el.append(apercu.img);
     el.append(apercu.el);
@@ -2592,6 +2598,7 @@ const Table3D = (() => {
     const ch = cheminee(bois);
     ch.position.set(0, Y_SOL, -Z);
     scene.add(ch);
+    construireLivres();
 
     // Fenêtres à vitraux derrière le joueur 1, avec une lueur de lune
     const vitrail = new THREE.MeshBasicMaterial({ map: texVitrail(), transparent: true });
@@ -3728,6 +3735,55 @@ const Table3D = (() => {
     if (intro) attentes.push(chute(tresor, 300));
   }
 
+  // Bandeau de production posé entre la cité et le marché : or, puis bois argile pierre, puis verre papyrus,
+  // chaque icône surmontée de ce qu'a (or) ou produit (ressources) le joueur. Une ressource non produite est estompée.
+  const GROUPES_PROD = [['or'], ['bois', 'argile', 'pierre'], ['verre', 'papyrus']];
+  const PROD = { case: 192, ecart: 0.5, l: 5.4, z: 2.3 };
+  const bandeaux = [];
+
+  function texProduction(valeurs) {
+    const T = PROD.case;
+    const nCases = GROUPES_PROD.flat().length + PROD.ecart * (GROUPES_PROD.length - 1);
+    const [cv, ctx] = toile(Math.round(nCases * T), T);
+    let x = 0;
+    GROUPES_PROD.forEach((groupe, gi) => {
+      if (gi) x += PROD.ecart * T;
+      for (const r of groupe) {
+        const n = valeurs[r];
+        const cx = x + T / 2, cy = T / 2;
+        ctx.globalAlpha = n ? 1 : 0.55;
+        if (r === 'or') dessinerPiece(ctx, cx, cy, T * 0.36, n);
+        else {
+          dessinerRessource(ctx, x + T * 0.12, T * 0.12, T * 0.76, r);
+          chiffre(ctx, n, cx, cy + T * 0.04, T * 0.34);
+        }
+        x += T;
+      }
+    });
+    ctx.globalAlpha = 1;
+    return { tex: texture(cv), ratio: cv.width / cv.height };
+  }
+
+  function majProduction(ji, j, intro = false) {
+    const valeurs = { or: j.or, ...Jeu.production(j).fixe };
+    const cle = GROUPES_PROD.flat().map((r) => valeurs[r]).join(',');
+    let m = bandeaux[ji];
+    if (m && m.userData.cle === cle) return;
+    const { tex, ratio } = texProduction(valeurs);
+    if (!m) {
+      m = new THREE.Mesh(new THREE.PlaneGeometry(PROD.l, PROD.l / ratio),
+        new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.9 }));
+      m.rotation.set(-Math.PI / 2, 0, ji === 0 ? 0 : Math.PI);
+      m.position.set(0, 0.006, ji === 0 ? PROD.z : -PROD.z);
+      scene.add(m);
+      bandeaux[ji] = m;
+      if (intro) attentes.push(chute(m, 300));
+    } else m.material.map.dispose();
+    m.material.map = tex;
+    m.material.needsUpdate = true;
+    m.userData.cle = cle;
+  }
+
   // ---------- Synchronisation avec l'état du jeu ----------
 
   // devant : joueur assis côté caméra (0 = côté +z, 1 = côté −z).
@@ -3740,17 +3796,23 @@ const Table3D = (() => {
     // Marché
     let n = 0;
     let revelees = 0;
-    s.allees.forEach((allee, r) => allee.forEach((en, k) => {
+    // Pyramide : la rangée libre au départ côté +z, chaque rangée chevauche à moitié la précédente et repose dessus.
+    // Les rangées se resserrent quand il y en a plus de 5, pour tenir sur le tapis.
+    const pasRangee = Math.min(PAS_RANGEE, (4 * PAS_RANGEE) / (s.pyramide.length - 1));
+    s.pyramide.forEach((rangee, r) => rangee.forEach((en, k) => {
+      if (!en) return;
       const c = en.carte;
       const e = obtenir(c.uid, () => entiteCarte(c, AGE_NUM[c.age]));
       const acc = s.phase === 'jeu' && Jeu.estAccessible(r, k);
       const nouvelle = !e.cible;
       // Carte qui se retourne face visible : elle se soulève un peu en pivotant, les unes après les autres.
       const revelee = !nouvelle && en.visible && e.cible.flip > 1;
-      placer(e, V((en.slot - 2.5) * PAS_X, CARTE.e / 2, (r - 1) * PAS_Z), versLui, en.visible ? 0 : Math.PI,
+      placer(e, V(en.x * PAS_X, CARTE.e / 2 + r * (CARTE.e + 0.004), (r - (s.pyramide.length - 1) / 2) * pasRangee), versLui, en.visible ? 0 : Math.PI,
         revelee ? { delai: revelees++ * 70, duree: 600, arc: 0.35 }
           : !nouvelle ? {} : intro ? { chute: 11, delai: n++ * 70, duree: 900, arc: 0 } : { chute: 3.5, delai: n++ * 45, duree: 650, arc: 0 });
       e.marche = { r, k };
+      // Carte face visible : son aperçu s'affiche au survol, même si elle n'est pas encore libre.
+      e.apercu = en.visible ? apercuCarte(c) : null;
       majApparence(e, acc, acc ? Jeu.calculerCout(s.courant, c.cout, c) : null, true);
     }));
 
@@ -3814,6 +3876,7 @@ const Table3D = (() => {
           modele.obj.userData.monument.userData.majEtapes(m.construites >= m.def.etapes.length ? Infinity : m.construites);
         }
         placer(modele, P(x, 0, 3.35), rot, 0, modele.cible ? {} : { chute: 2 });
+        modele.apercu = apercuMonument(m);
         const t = obtenir(`mon|${ji}|${mi}`, () => {
           const [cv, ctx] = toile(384, 260);
           const g = entiteTuile(0.96, 0.645, texture(cv));
@@ -3830,11 +3893,13 @@ const Table3D = (() => {
           });
         }
         placer(t, P(x, 0.045, z), rot, 0, t.cible ? {} : { chute: 2 });
+        t.apercu = modele.apercu;
         // Cartes glissées sous la tuile, qui dépassent vers le joueur
         m.cartes.forEach((c, i) => {
           const e = obtenir(c.uid, () => entiteCarte(c, AGE_NUM[c.age]));
           placer(e, P(x + (i - (m.cartes.length - 1) / 2) * 0.34, CARTE.e / 2, z + 0.3), rot, Math.PI);
           e.marche = null;
+          e.apercu = null;
           majApparence(e, false, null, false);
         });
       });
@@ -3842,9 +3907,11 @@ const Table3D = (() => {
       j.decouvertes.forEach((d, i) => {
         const e = obtenir('dec|' + d.id, () => entiteTuile(0.9, 0.56, texDecouverte(d)));
         placer(e, P(1.75 + i * 0.98, 0.02, 5.2), rot, 0);
+        e.apercu = apercuDecouverte(d);
       });
 
       majPieces(ji, j.or, P(-3.98, 0, 4.3), sens, intro);
+      majProduction(ji, j, intro);
       if (!plaques[ji] || plaques[ji].userData.nom !== j.nom) {
         if (plaques[ji]) scene.remove(plaques[ji]);
         plaques[ji] = plaqueNom(ji, j.nom);
@@ -3856,6 +3923,7 @@ const Table3D = (() => {
       const e = obtenir('dec|' + d.id, () => entiteTuile(0.9, 0.56, texDecouverte(d)));
       placer(e, V(3.55, 0.02, (i - 1.5) * 0.8), versLui, 0,
         e.cible ? {} : intro ? { chute: 11, delai: i * 180, duree: 900, arc: 0 } : { chute: 2 });
+      e.apercu = apercuDecouverte(d);
     });
 
     // Piste militaire
@@ -4099,12 +4167,929 @@ const Table3D = (() => {
     return Promise.all([...attentes.splice(0), attendre(finPlacements - performance.now())]);
   }
 
+  // ---------- Bibliothèque : quatre livres sur la tablette de la cheminée ----------
+  // La caméra quitte la table pour la cheminée ; le livre choisi glisse de la tablette, vient devant la caméra
+  // et s'ouvre. Chaque couleur de cartes est un chapitre qui commence sur une nouvelle page ; les pages se tournent.
+  // Repère d'un livre : dos en x = 0 (pages de droite en x > 0), y le long du dos, z vers le lecteur.
+
+  const LIVRE = { l: 3, h: 4, c: 0.07, t: 0.3, deb: 0.09 };   // page, hauteur, plat, bloc de pages d'un côté, débord des plats
+  LIVRE.e = 2 * LIVRE.c + 2 * LIVRE.t;                         // épaisseur du livre fermé
+  const PAGE = { l: 1024, h: 1365 };
+  const LIVRES = [
+    { id: 'I', titre: 'Âge I', sous: 'Les cartes du premier Âge', cuir: '#5e3119', metal: AGE_STYLE[1] },
+    { id: 'II', titre: 'Âge II', sous: 'Les cartes du deuxième Âge', cuir: '#1f2e44', metal: AGE_STYLE[2] },
+    { id: 'III', titre: 'Âge III', sous: 'Les cartes du troisième Âge', cuir: '#561a20', metal: AGE_STYLE[3] },
+    { id: 'X', titre: 'Guildes & monuments', sous: 'Guildes, monuments et découvertes', cuir: '#21152b', metal: AGE_STYLE[3], gemme: true },
+  ];
+  // Disposition des pages : colonnes, rangées, rapport largeur / hauteur de chaque vignette.
+  const GRILLES = {
+    carte: { cols: 3, rangs: 2, ratio: CW / CH, nom: ['carte', 'cartes'] },
+    monument: { cols: 2, rangs: 2, ratio: 384 / 500, nom: ['monument', 'monuments'] },
+    decouverte: { cols: 2, rangs: 3, ratio: 320 / 200, nom: ['découverte', 'découvertes'] },
+  };
+  const TABLETTE = { y: Y_SOL + 14.8, z: -SALLE.z + 2.8 };    // dessus de la tablette, devant de la hotte
+
+  const biblio = {
+    actif: false, retour: false, k: 0,   // k : 0 à la table, 1 devant la cheminée
+    livres: [], ouvert: null, mouvement: false, tours: 0,
+    file: Promise.resolve(), survol: null, carte: null, cote: 0, lampe: null, surChangement: null,
+  };
+  const poses = { cheminee: { pos: V(), quat: new THREE.Quaternion() }, lecture: { pos: V(), quat: new THREE.Quaternion(), haut: V() } };
+  const visee = new THREE.PerspectiveCamera();   // une caméra vise avec -z, comme celle de la scène
+  const tmpV = V();
+  const tmpQ = new THREE.Quaternion();
+  const penche = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -0.16);
+
+  function contenuLivre(id) {
+    if (id === 'X') {
+      return [
+        { titre: 'Guildes', coul: COUL.violet, type: 'carte', items: GUILDES },
+        { titre: 'Monuments', coul: '#a7781f', type: 'monument', items: MONUMENTS },
+        { titre: 'Découvertes', coul: COUL.vert, type: 'decouverte', items: DECOUVERTES },
+      ];
+    }
+    const cartes = { I: AGE_I, II: AGE_II, III: AGE_III }[id];
+    return ORDRE.map((k) => ({ titre: CATEGORIES[k].nom, coul: COUL[k], type: 'carte', items: cartes.filter((c) => c.categorie === k) }))
+      .filter((s) => s.items.length);
+  }
+
+  // Page de titre, puis chaque chapitre sur des pages neuves ; une page blanche complète la dernière double page.
+  function pagesLivre(id) {
+    const sections = contenuLivre(id);
+    const pages = [{ type: 'titre' }];
+    for (const s of sections) {
+      const n = GRILLES[s.type].cols * GRILLES[s.type].rangs;
+      s.page = pages.length;
+      for (let i = 0; i < s.items.length; i += n) {
+        pages.push({ type: 'section', s, premier: i === 0, items: s.items.slice(i, i + n).map((item) => ({ type: s.type, item })) });
+      }
+    }
+    if (pages.length % 2) pages.push({ type: 'blanche' });
+    return { pages, sections };
+  }
+
+  // ----- Textures : cuir, dorures, chiffres -----
+
+  function peindreCuir(ctx, l, h, couleur, graine) {
+    ctx.fillStyle = couleur;
+    ctx.fillRect(0, 0, l, h);
+    const alea = generateur(graine);
+    for (let i = 0; i < (l * h) / 90; i++) {
+      ctx.fillStyle = alea() < 0.55 ? `rgba(0,0,0,${0.04 + alea() * 0.09})` : `rgba(255,230,200,${0.02 + alea() * 0.05})`;
+      const r = 0.6 + alea() * 2.2;
+      ctx.fillRect(alea() * l, alea() * h, r, r);
+    }
+    // Patine : centre un peu plus clair, bords usés
+    const g = ctx.createRadialGradient(l / 2, h * 0.45, Math.min(l, h) * 0.1, l / 2, h / 2, Math.max(l, h) * 0.72);
+    g.addColorStop(0, 'rgba(255,220,180,0.1)');
+    g.addColorStop(1, 'rgba(0,0,0,0.5)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, l, h);
+  }
+
+  // Remplissages des chiffres : métal poli (bronze, argent, or) ou gemme taillée violette.
+  const matiereMetal = (st) => (o, l, h) => {
+    o.fillStyle = degradeMetal(o, st, 0, 0, l * 0.5, h);
+    o.fillRect(0, 0, l, h);
+    const g = o.createLinearGradient(0, h * 0.2, 0, h * 0.55);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, rgba(st.clair, 0.6));
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    o.fillStyle = g;
+    o.fillRect(0, 0, l, h);
+  };
+  const matiereGemme = (o, l, h) => {
+    const g = o.createLinearGradient(0, 0, l, h);
+    g.addColorStop(0, '#f3dcff');
+    g.addColorStop(0.3, '#b56cf0');
+    g.addColorStop(0.62, '#5b1a9c');
+    g.addColorStop(1, '#250842');
+    o.fillStyle = g;
+    o.fillRect(0, 0, l, h);
+    // Facettes : éventail de triangles depuis le centre, tour à tour clairs et sombres, arêtes brillantes
+    const cx = l / 2;
+    const cy = h / 2;
+    const n = 16;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2;
+      const a1 = ((i + 1) / n) * Math.PI * 2;
+      o.fillStyle = i % 2 ? 'rgba(255,255,255,0.17)' : 'rgba(25,0,45,0.25)';
+      o.beginPath();
+      o.moveTo(cx, cy);
+      o.lineTo(cx + Math.cos(a0) * l, cy + Math.sin(a0) * l);
+      o.lineTo(cx + Math.cos(a1) * l, cy + Math.sin(a1) * l);
+      o.fill();
+      o.strokeStyle = 'rgba(250,235,255,0.35)';
+      o.lineWidth = Math.max(1, h * 0.006);
+      ligne(o, cx, cy, cx + Math.cos(a0) * l, cy + Math.sin(a0) * l);
+    }
+    const t = o.createRadialGradient(cx, cy, 0, cx, cy, h * 0.22);
+    t.addColorStop(0, 'rgba(255,245,255,0.6)');
+    t.addColorStop(1, 'rgba(255,245,255,0)');
+    o.fillStyle = t;
+    o.fillRect(0, 0, l, h);
+  };
+
+  // Chiffre en relief : la matière est peinte à l'intérieur des lettres, puis posée avec une ombre portée.
+  function peindreChiffre(ctx, texte, cx, cy, taille, matiere, contour = 'rgba(0,0,0,0.45)') {
+    const police = `bold ${taille}px ${SERIF}`;
+    ctx.font = police;
+    const l = Math.ceil(ctx.measureText(texte).width + taille * 0.3);
+    const h = Math.ceil(taille * 1.3);
+    const [cv, o] = toile(l, h);
+    o.font = police;
+    o.textAlign = 'center';
+    o.textBaseline = 'middle';
+    o.fillStyle = '#fff';
+    o.fillText(texte, l / 2, h / 2);
+    o.globalCompositeOperation = 'source-atop';
+    matiere(o, l, h);
+    o.globalCompositeOperation = 'source-over';
+    o.lineWidth = Math.max(1.5, taille * 0.014);
+    o.strokeStyle = contour;
+    o.strokeText(texte, l / 2, h / 2);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = taille * 0.05;
+    ctx.shadowOffsetY = taille * 0.03;
+    ctx.drawImage(cv, cx - l / 2, cy - h / 2);
+    ctx.restore();
+  }
+
+  function peindreEmbleme(ctx, def, cx, cy, taille) {
+    if (!def.gemme) return peindreChiffre(ctx, def.id, cx, cy, taille, matiereMetal(def.metal), rgba(def.metal.fonce, 0.8));
+    peindreChiffre(ctx, def.id, cx, cy, taille, matiereGemme, '#d9ad3c');
+    // Éclats de lumière autour de la pierre
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    [[-0.32, -0.3, 0.09], [0.36, -0.12, 0.06], [0.22, 0.34, 0.05], [-0.4, 0.22, 0.04]].forEach(([dx, dy, r]) => {
+      const x = cx + dx * taille;
+      const y = cy + dy * taille;
+      const R = r * taille;
+      ctx.fillStyle = 'rgba(240,215,255,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(x, y - R);
+      ctx.quadraticCurveTo(x, y, x + R, y);
+      ctx.quadraticCurveTo(x, y, x, y + R);
+      ctx.quadraticCurveTo(x, y, x - R, y);
+      ctx.quadraticCurveTo(x, y, x, y - R);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  function fleuronCoin(ctx, x, y, st, r = 13) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = degradeMetal(ctx, st, -r, -r, r, r);
+    ctx.fillRect(-r, -r, 2 * r, 2 * r);
+    ctx.restore();
+    ctx.fillStyle = st.clair;
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+      ctx.beginPath(); ctx.arc(x + dx * r * 2.1, y + dy * r * 2.1, r * 0.32, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  // Texte qui tient dans une largeur : la police rétrécit s'il le faut.
+  function texteAjuste(ctx, texte, x, y, largeur, taille, style = 'bold') {
+    let t = taille;
+    do { ctx.font = `${style} ${t}px ${SERIF}`; t -= 2; } while (ctx.measureText(texte).width > largeur && t > 12);
+    ctx.fillText(texte, x, y);
+  }
+
+  function texCouverture(def, i) {
+    const L = 780;
+    const H = 1050;
+    const [cv, ctx] = toile(L, H);
+    peindreCuir(ctx, L, H, def.cuir, 300 + i * 17);
+    const st = def.metal;
+    // Filets à froid repoussés dans le cuir, puis double cadre doré et fleurons
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(34, 34, L - 68, H - 68);
+    ctx.strokeStyle = 'rgba(255,230,200,0.08)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(37, 37, L - 68, H - 68);
+    ctx.strokeStyle = degradeMetal(ctx, st, 0, 0, L, H);
+    ctx.lineWidth = 7;
+    ctx.strokeRect(62, 62, L - 124, H - 124);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(82, 82, L - 164, H - 164);
+    [[82, 82], [L - 82, 82], [82, H - 82], [L - 82, H - 82]].forEach(([x, y]) => fleuronCoin(ctx, x, y, st));
+    // Médaillon et chiffre
+    ctx.strokeStyle = degradeMetal(ctx, st, L / 2 - 200, 200, L / 2 + 200, 660);
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(L / 2, 430, 215, 235, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(L / 2, 430, 200, 220, 0, 0, Math.PI * 2); ctx.stroke();
+    peindreEmbleme(ctx, def, L / 2, 440, def.id.length > 2 ? 250 : 300);
+    // Titre doré
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.7)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = degradeMetal(ctx, st, L / 2 - 220, 750, L / 2 + 220, 830);
+    texteAjuste(ctx, def.titre, L / 2, 790, L - 220, 66);
+    ctx.fillStyle = rgba(st.clair, 0.75);
+    texteAjuste(ctx, def.sous, L / 2, 862, L - 240, 30, 'italic');
+    ctx.restore();
+    ctx.fillStyle = degradeMetal(ctx, st, L / 2 - 120, 0, L / 2 + 120, 0);
+    ctx.fillRect(L / 2 - 120, 905, 240, 3);
+    fleuronCoin(ctx, L / 2, 906, st, 7);
+    return texture(cv);
+  }
+
+  // Dos arrondi : nerfs dorés et chiffre au milieu (le milieu de la texture est le sommet de l'arrondi).
+  function texDosBiblio(def, i) {
+    const [cv, ctx] = toile(256, 1024);
+    peindreCuir(ctx, 256, 1024, def.cuir, 700 + i * 13);
+    const st = def.metal;
+    [110, 250, 774, 914].forEach((y) => {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(0, y + 6, 256, 6);
+      ctx.fillStyle = degradeMetal(ctx, st, 0, y - 8, 0, y + 8);
+      ctx.fillRect(0, y - 6, 256, 12);
+      ctx.fillRect(0, y - 20, 256, 2);
+      ctx.fillRect(0, y + 18, 256, 2);
+    });
+    peindreEmbleme(ctx, def, 128, 512, def.id.length > 2 ? 64 : 84);
+    return texture(cv);
+  }
+
+  // Tranche des pages : fines lignes crème (verticales pour la gouttière, horizontales en tête et en queue).
+  function texTranche(verticale) {
+    const cle = 'tranche|' + verticale;
+    if (cacheTex.has(cle)) return cacheTex.get(cle);
+    const [cv, ctx] = toile(128, 128);
+    ctx.fillStyle = '#e4d6b4';
+    ctx.fillRect(0, 0, 128, 128);
+    const alea = generateur(77);
+    for (let i = 0; i < 128; i += 2) {
+      ctx.fillStyle = `rgba(110,80,40,${0.05 + alea() * 0.18})`;
+      if (verticale) ctx.fillRect(i, 0, 1, 128); else ctx.fillRect(0, i, 128, 1);
+    }
+    const t = texture(cv);
+    cacheTex.set(cle, t);
+    return t;
+  }
+
+  // ----- Pages -----
+
+  // Parchemin d'une page (dessiné une fois par côté) : grain, taches, ombre de la reliure, double filet.
+  const fondsPage = {};
+  function fondPage(droite) {
+    if (fondsPage[droite]) return fondsPage[droite];
+    const { l: L, h: H } = PAGE;
+    const [cv, ctx] = toile(L, H);
+    ctx.fillStyle = '#ecdfbf';
+    ctx.fillRect(0, 0, L, H);
+    const v = ctx.createRadialGradient(L / 2, H / 2, H * 0.2, L / 2, H / 2, H * 0.78);
+    v.addColorStop(0, 'rgba(255,250,232,0.55)');
+    v.addColorStop(1, 'rgba(130,85,35,0.32)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, L, H);
+    const alea = generateur(droite ? 911 : 577);
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = `rgba(110,70,30,${0.03 + alea() * 0.07})`;
+      const r = 0.6 + alea() * 1.8;
+      ctx.fillRect(alea() * L, alea() * H, r, r);
+    }
+    for (let i = 0; i < 7; i++) {
+      const x = alea() * L;
+      const y = alea() * H;
+      const t = ctx.createRadialGradient(x, y, 0, x, y, 20 + alea() * 60);
+      t.addColorStop(0, 'rgba(150,100,40,0.09)');
+      t.addColorStop(1, 'rgba(150,100,40,0)');
+      ctx.fillStyle = t;
+      ctx.fillRect(0, 0, L, H);
+    }
+    const xDos = droite ? 0 : L;
+    const o = ctx.createLinearGradient(xDos, 0, droite ? 170 : L - 170, 0);
+    o.addColorStop(0, 'rgba(60,35,10,0.5)');
+    o.addColorStop(0.3, 'rgba(60,35,10,0.13)');
+    o.addColorStop(1, 'rgba(60,35,10,0)');
+    ctx.fillStyle = o;
+    ctx.fillRect(0, 0, L, H);
+    ctx.strokeStyle = 'rgba(105,68,28,0.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(46, 46, L - 92, H - 92);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(56, 56, L - 112, H - 112);
+    fondsPage[droite] = cv;
+    return cv;
+  }
+
+  function losange(ctx, x, y, r, couleur) {
+    ctx.fillStyle = couleur;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y);
+    ctx.fill();
+  }
+
+  // Filet décoratif : deux traits qui s'amincissent de part et d'autre d'un losange.
+  function filet(ctx, x0, x1, y, couleur) {
+    const m = (x0 + x1) / 2;
+    [[x0, m - 22], [m + 22, x1]].forEach(([a, b]) => {
+      const g = ctx.createLinearGradient(a, 0, b, 0);
+      const c0 = a < m ? 'rgba(0,0,0,0)' : couleur;
+      const c1 = a < m ? couleur : 'rgba(0,0,0,0)';
+      g.addColorStop(0, c0);
+      g.addColorStop(1, c1);
+      ctx.fillStyle = g;
+      ctx.fillRect(a, y - 1.5, b - a, 3);
+    });
+    losange(ctx, m, y, 11, couleur);
+  }
+
+  function pageTitre(ctx, l) {
+    const { l: L, h: H } = PAGE;
+    peindreEmbleme(ctx, l.def, L / 2, 330, l.def.id.length > 2 ? 230 : 270);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#3a2614';
+    texteAjuste(ctx, l.def.titre, L / 2, 560, L - 220, 80);
+    ctx.fillStyle = '#6a5034';
+    texteAjuste(ctx, l.def.sous, L / 2, 625, L - 240, 34, 'italic');
+    filet(ctx, 180, L - 180, 685, '#7a5428');
+    ctx.font = `italic 40px ${SERIF}`;
+    ctx.fillStyle = '#4a321b';
+    ctx.fillText('Sommaire', L / 2, 760);
+    l.sections.forEach((s, k) => {
+      const y = 845 + k * 66;
+      losange(ctx, 170, y, 13, s.coul);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#3a2614';
+      ctx.font = `34px ${SERIF}`;
+      ctx.fillText(s.titre, 200, y);
+      const fin = 200 + ctx.measureText(s.titre).width + 14;
+      ctx.textAlign = 'right';
+      ctx.fillText(String(s.page), L - 160, y);
+      // Points de conduite jusqu'au numéro de page
+      ctx.fillStyle = 'rgba(80,55,30,0.6)';
+      for (let x = fin; x < L - 215; x += 16) { ctx.beginPath(); ctx.arc(x, y + 8, 2.2, 0, Math.PI * 2); ctx.fill(); }
+    });
+    ctx.textAlign = 'center';
+    ctx.font = `italic 30px ${SERIF}`;
+    ctx.fillStyle = '#6a5034';
+    const total = l.sections.reduce((n, s) => n + s.items.length, 0);
+    ctx.fillText(l.def.id === 'X' ? `${l.sections.map((s) => s.items.length + ' ' + s.titre.toLowerCase()).join(' · ')}` : `${total} cartes`, L / 2, H - 150);
+  }
+
+  // En-tête de chapitre : lettrine enluminée à la couleur des cartes, titre et nombre de cartes.
+  function enTeteSection(ctx, s) {
+    const { l: L } = PAGE;
+    const x = 100;
+    const y = 104;
+    const c = 150;
+    ctx.fillStyle = s.coul;
+    ctx.fillRect(x, y, c, c);
+    const g = ctx.createRadialGradient(x + c * 0.35, y + c * 0.3, 0, x + c / 2, y + c / 2, c * 0.8);
+    g.addColorStop(0, 'rgba(255,255,255,0.25)');
+    g.addColorStop(1, 'rgba(0,0,0,0.3)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, c, c);
+    ctx.strokeStyle = degradeMetal(ctx, AGE_STYLE[3], x, y, x + c, y + c);
+    ctx.lineWidth = 7;
+    ctx.strokeRect(x + 3.5, y + 3.5, c - 7, c - 7);
+    ctx.strokeStyle = 'rgba(255,240,210,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 14, y + 14, c - 28, c - 28);
+    [[x + 14, y + 14], [x + c - 14, y + 14], [x + 14, y + c - 14], [x + c - 14, y + c - 14]].forEach(([a, b]) => losange(ctx, a, b, 6, '#e8c46a'));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#fbefd2';
+    ctx.font = `bold 108px ${SERIF}`;
+    ctx.fillText(s.titre[0].toUpperCase(), x + c / 2, y + c / 2 + 6);
+    ctx.restore();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#3a2614';
+    texteAjuste(ctx, s.titre, x + c + 34, y + 58, L - (x + c + 34) - 100, 58);
+    ctx.fillStyle = '#6a5034';
+    const nom = GRILLES[s.type].nom;
+    ctx.font = `italic 32px ${SERIF}`;
+    ctx.fillText(`${s.items.length} ${s.items.length > 1 ? nom[1] : nom[0]}`, x + c + 34, y + 116);
+    filet(ctx, 100, L - 100, 300, s.coul);
+  }
+
+  // Vignette d'une entrée (carte, monument, découverte), en toile prête à poser sur la page.
+  const toilesBiblio = new Map();
+  function toileItem(it) {
+    const cle = it.type + '|' + (it.item.id);
+    let e = toilesBiblio.get(cle);
+    if (e) return e;
+    if (it.type === 'carte') {
+      const [cv, ctx] = toileCarte();
+      peindreCarte(ctx, it.item, null);
+      e = { cv, complet: !(typeof Modeles !== 'undefined' && Modeles.aModele(it.item)) };
+    } else if (it.type === 'monument') {
+      const [cv, ctx] = toile(384, 500);
+      ctx.translate(0, 240);
+      peindreMonument(ctx, { def: it.item, construites: 0 });
+      e = { cv, complet: typeof Modeles === 'undefined' };
+    } else {
+      e = { cv: texDecouverte(it.item).image, complet: true };
+    }
+    toilesBiblio.set(cle, e);
+    return e;
+  }
+
+  const chargerImage = (url) => new Promise((ok) => {
+    const im = new Image();
+    im.onload = () => ok(im);
+    im.onerror = () => ok(null);
+    im.src = url;
+  });
+
+  // Remplace la vignette provisoire par celle qui porte le modèle 3D (rendu à la demande, une entrée à la fois).
+  async function completerItem(it) {
+    const e = toileItem(it);
+    if (e.complet) return false;
+    e.complet = true;
+    const url = it.type === 'carte' ? Modeles.image(it.item) : Modeles.imageMonument(it.item);
+    const im = url && await chargerImage(url);
+    if (!im) return false;
+    const ctx = e.cv.getContext('2d');
+    if (it.type === 'carte') {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, e.cv.width, e.cv.height);
+      ctx.restore();
+      peindreCarte(ctx, it.item, im);
+    } else {
+      // Le monument se dresse au-dessus de sa tuile
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const k = Math.min(384 / im.width, 236 / im.height);
+      ctx.drawImage(im, 192 - (im.width * k) / 2, 236 - im.height * k, im.width * k, im.height * k);
+      ctx.restore();
+    }
+    e.url = null;
+    return true;
+  }
+
+  function pageSection(ctx, l, p) {
+    const { l: L, h: H } = PAGE;
+    const s = p.s;
+    const g = GRILLES[s.type];
+    let y0 = 128;
+    if (p.premier) {
+      enTeteSection(ctx, s);
+      y0 = 340;
+    } else {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(90,62,32,0.75)';
+      ctx.font = `italic 28px ${SERIF}`;
+      ctx.fillText(s.titre, L / 2, 96);
+      y0 = 150;
+    }
+    const x0 = 100;
+    const x1 = L - 100;
+    const y1 = H - 140;
+    const gx = 32;
+    const gy = 44;
+    const w = Math.min((x1 - x0 - gx * (g.cols - 1)) / g.cols, ((y1 - y0 - gy * (g.rangs - 1)) / g.rangs) * g.ratio);
+    const h = w / g.ratio;
+    p.cases = [];
+    p.complet = true;
+    p.items.forEach((it, k) => {
+      const r = Math.floor(k / g.cols);
+      const m = Math.min(g.cols, p.items.length - r * g.cols);   // entrées sur cette rangée : la dernière est centrée
+      const x = (x0 + x1) / 2 - (m * w + (m - 1) * gx) / 2 + (k % g.cols) * (w + gx);
+      const y = y0 + r * (h + gy);
+      const e = toileItem(it);
+      if (!e.complet) p.complet = false;
+      ctx.save();
+      ctx.shadowColor = 'rgba(50,30,10,0.45)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 7;
+      ctx.drawImage(e.cv, x, y, w, h);
+      ctx.restore();
+      // Coins photo qui tiennent la vignette sur la page
+      ctx.fillStyle = 'rgba(70,45,20,0.85)';
+      const c = Math.min(w, h) * 0.09;
+      [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]].forEach(([a, b, sx, sy]) => {
+        ctx.beginPath();
+        ctx.moveTo(a - sx * 4, b - sy * 4);
+        ctx.lineTo(a + sx * c, b - sy * 4);
+        ctx.lineTo(a - sx * 4, b + sy * c);
+        ctx.fill();
+      });
+      p.cases.push({ x, y, w, h, it });
+    });
+  }
+
+  function dessinerPage(l, i) {
+    const p = l.pages[i];
+    const { l: L, h: H } = PAGE;
+    const cv = l.toiles[i] || (l.toiles[i] = toile(L, H)[0]);
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(fondPage(i % 2 === 1), 0, 0);
+    if (p.type === 'titre') pageTitre(ctx, l);
+    else if (p.type === 'section') pageSection(ctx, l, p);
+    else {
+      filet(ctx, L / 2 - 120, L / 2 + 120, H / 2, 'rgba(110,75,35,0.5)');
+      fleuronCoin(ctx, L / 2, H / 2, AGE_STYLE[1], 8);
+    }
+    if (i > 0) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#5a3e20';
+      ctx.font = `italic 30px ${SERIF}`;
+      ctx.fillText(`— ${i} —`, L / 2, H - 88);
+    }
+  }
+
+  function texPage(l, i) {
+    if (i < 0 || i >= l.pages.length) return null;
+    if (!l.tex[i]) {
+      dessinerPage(l, i);
+      l.tex[i] = texture(l.toiles[i]);
+    }
+    return l.tex[i];
+  }
+
+  function poserTexture(mat, t) {
+    mat.map = t;
+    mat.emissiveMap = t;
+  }
+
+  // Les modèles 3D arrivent page après page, en commençant par la double page ouverte.
+  async function preparerImages(l) {
+    if (l.prepa) return;
+    l.prepa = true;
+    const n = l.pages.length;
+    const ordre = [...Array(n).keys()].sort((a, b) => Math.abs((a >> 1) - l.planche) - Math.abs((b >> 1) - l.planche));
+    for (const i of ordre) {
+      const p = l.pages[i];
+      if (!p.items || p.complet) continue;
+      for (const it of p.items) {
+        await completerItem(it);
+        await new Promise((r) => setTimeout(r, 0));   // laisse la page respirer entre deux rendus
+        if (biblio.ouvert !== l) { l.prepa = false; return; }
+      }
+      if (l.tex[i]) { dessinerPage(l, i); l.tex[i].needsUpdate = true; }
+    }
+    l.prepa = false;
+  }
+
+  // ----- Les livres en 3D -----
+
+  function matPage() {
+    return new THREE.MeshStandardMaterial({ map: fondTex(), emissive: 0xffffff, emissiveMap: fondTex(), emissiveIntensity: 0.16, roughness: 0.95 });
+  }
+  let texFondVide = null;
+  const fondTex = () => texFondVide || (texFondVide = texture(fondPage(true)));
+
+  function construireLivre(def, i) {
+    const { l: W, h: H, c, t, deb } = LIVRE;
+    const T = LIVRE.e;
+    const g = new THREE.Group();
+    const cuir = (() => { const [cv, ctx] = toile(256, 256); peindreCuir(ctx, 256, 256, def.cuir, 40 + i); return texture(cv); })();
+    const matCuir = new THREE.MeshStandardMaterial({ map: cuir, roughness: 0.62, metalness: 0.05 });
+    const matGarde = new THREE.MeshStandardMaterial({ color: 0xd8c59a, roughness: 0.9 });
+    const matCouv = new THREE.MeshStandardMaterial({ map: texCouverture(def, i), roughness: 0.5, metalness: 0.12 });
+    const tv = new THREE.MeshStandardMaterial({ map: texTranche(true), roughness: 0.9 });
+    const th = new THREE.MeshStandardMaterial({ map: texTranche(false), roughness: 0.9 });
+    const matBloc = [tv, tv, th, th, matGarde, matGarde];
+    const mesh = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); return o; };
+
+    // Moitié droite (fixe) : plat arrière, bloc de pages, page de droite
+    g.add(mesh(new THREE.BoxGeometry(W + deb, H + 2 * deb, c), [matCuir, matCuir, matCuir, matCuir, matGarde, matCuir], (W + deb) / 2, 0, c / 2));
+    g.add(mesh(new THREE.BoxGeometry(W, H, t), matBloc, W / 2, 0, c + t / 2));
+    const pageD = mesh(new THREE.PlaneGeometry(W, H), matPage(), W / 2, 0, T / 2 + 0.003);
+    g.add(pageD);
+
+    // Moitié gauche : tourne autour du dos, à mi-épaisseur ; construite ouverte (à plat, à gauche).
+    const plat = new THREE.Group();
+    plat.position.z = T / 2;
+    plat.add(mesh(new THREE.BoxGeometry(W + deb, H + 2 * deb, c), [matCuir, matCuir, matCuir, matCuir, matGarde, matCouv], -(W + deb) / 2, 0, -T / 2 + c / 2));
+    plat.add(mesh(new THREE.BoxGeometry(W, H, t), matBloc, -W / 2, 0, -T / 2 + c + t / 2));
+    const pageG = mesh(new THREE.PlaneGeometry(W, H), matPage(), -W / 2, 0, 0.003);
+    plat.add(pageG);
+    g.add(plat);
+
+    // Dos arrondi : il pivote de moitié moins que le plat, pour rester entre les deux plats.
+    const dos = new THREE.Group();
+    dos.position.z = T / 2;
+    const matDos = new THREE.MeshStandardMaterial({ map: texDosBiblio(def, i), roughness: 0.6, side: THREE.DoubleSide });
+    dos.add(new THREE.Mesh(new THREE.CylinderGeometry(T / 2, T / 2, H + 2 * deb, 20, 1, true, Math.PI, Math.PI), matDos));
+    g.add(dos);
+
+    // Feuille qui se tourne : recto et verso, courbés à chaque image.
+    const geoR = new THREE.PlaneGeometry(W, H, 28, 2);
+    geoR.translate(W / 2, 0, 0);
+    const geoV = geoR.clone();
+    const uv = geoV.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setX(k, 1 - uv.getX(k));
+    const recto = new THREE.Mesh(geoR, matPage());
+    const verso = new THREE.Mesh(geoV, matPage());
+    verso.material.side = THREE.BackSide;
+    const feuille = new THREE.Group();
+    feuille.position.z = T / 2 + 0.006;
+    feuille.add(recto, verso);
+    feuille.visible = false;
+    g.add(feuille);
+    const u0 = Float32Array.from({ length: geoR.attributes.position.count }, (_, k) => geoR.attributes.position.getX(k));
+
+    g.userData.livre = true;
+    const { pages, sections } = pagesLivre(def.id);
+    const x = (i - 1.5) * 3.75;
+    return {
+      def, g, plat, dos, pageD, pageG, feuille, recto, verso, u0, pages, sections,
+      toiles: [], tex: [], planche: 0, prepa: false,
+      vol: 0, ouv: 0, leve: 0, arc: 0.6,
+      repos: V(x - (W + deb) / 2, TABLETTE.y + H / 2 + deb + 0.02, TABLETTE.z + 0.62),
+    };
+  }
+
+  function construireLivres() {
+    biblio.livres = LIVRES.map((def, i) => {
+      const l = construireLivre(def, i);
+      scene.add(l.g);
+      return l;
+    });
+    // Lampe de lecture : éteinte à la table, elle s'allume quand la caméra arrive à la cheminée.
+    biblio.lampe = new THREE.PointLight(0xffe2b4, 0, 45, 1.2);
+    scene.add(biblio.lampe);
+  }
+
+  // Abscisse u le long de la feuille -> point (x, z) : l'angle de la feuille croît de th au dos à th + k·u au bord,
+  // sans dépasser la page d'en face (0 ou π), où la feuille se couche à plat.
+  function courbe(u, th, k) {
+    if (Math.abs(k) < 1e-5) return [u * Math.cos(th), u * Math.sin(th)];
+    const lim = k > 0 ? Math.PI : 0;
+    const v = Math.min(u, Math.max(0, (lim - th) / k));
+    const a = th + k * v;
+    const r = u - v;
+    return [(Math.sin(a) - Math.sin(th)) / k + r * Math.cos(lim), (Math.cos(th) - Math.cos(a)) / k + r * Math.sin(lim)];
+  }
+
+  function plierFeuille(l, th, k) {
+    const pr = l.recto.geometry.attributes.position;
+    const pv = l.verso.geometry.attributes.position;
+    for (let i = 0; i < pr.count; i++) {
+      // Le coin du haut mène un peu : la feuille se tord légèrement en tournant.
+      const [x, z] = courbe(l.u0[i], th, k * (1 + 0.25 * (pr.getY(i) / (LIVRE.h / 2))));
+      pr.setX(i, x); pr.setZ(i, z);
+      pv.setX(i, x); pv.setZ(i, z);
+    }
+    pr.needsUpdate = true;
+    pv.needsUpdate = true;
+    l.recto.geometry.computeVertexNormals();
+    l.verso.geometry.computeVertexNormals();
+  }
+
+  // ----- Points de vue et placement, à chaque image -----
+
+  function calculerPoses() {
+    const tg = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const pc = poses.cheminee;
+    const cible = tmpV.set(0, TABLETTE.y + 2.3, TABLETTE.z + 0.8);
+    const d = clamp(Math.max(9.3 / (tg * camera.aspect), 4.2 / tg), 9, 21);
+    pc.pos.set(0, cible.y + d * 0.14, cible.z + d);
+    visee.position.copy(pc.pos);
+    visee.lookAt(cible);
+    pc.quat.copy(visee.quaternion);
+    // Livre ouvert : devant la caméra, assez loin pour tenir dans l'écran avec la place des boutons autour
+    const pl = poses.lecture;
+    const Lo = 2 * (LIVRE.l + LIVRE.deb);
+    const Ho = LIVRE.h + 2 * LIVRE.deb;
+    const dl = Math.max(Ho / (2 * tg * 0.7), Lo / (2 * tg * camera.aspect * 0.62));
+    pl.haut.set(0, 1, 0).applyQuaternion(pc.quat);
+    pl.pos.set(0, 0, -dl).applyQuaternion(pc.quat).add(pc.pos).addScaledVector(pl.haut, -Ho * 0.03);
+    pl.quat.copy(pc.quat).multiply(penche);
+  }
+
+  const qRepos = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  function placerLivres(dt) {
+    calculerPoses();
+    const pl = poses.lecture;
+    for (const l of biblio.livres) {
+      const leve = biblio.survol === l ? 1 : 0;
+      l.leve += (leve - l.leve) * (1 - Math.exp(-dt / 90));
+      tmpV.copy(l.repos).add(V(0, 0.15 * l.leve, 0.55 * l.leve));
+      qRepos.setFromEuler(euler.set(-0.09 + 0.07 * l.leve, 0, 0));
+      const e = l.vol;
+      l.g.position.lerpVectors(tmpV, pl.pos, e).addScaledVector(pl.haut, Math.sin(Math.PI * e) * l.arc);
+      l.g.quaternion.copy(qRepos).slerp(pl.quat, e);
+      const b = Math.PI * (1 - l.ouv);
+      l.plat.rotation.y = b;
+      l.dos.rotation.y = (b - Math.PI) / 2;
+    }
+    const pc = poses.cheminee;
+    biblio.lampe.position.copy(pc.pos).add(V(1.5, 2.5, -2));
+    biblio.lampe.intensity = 0.4 * biblio.k;
+  }
+
+  // La caméra quitte sa place à la table pour la cheminée : position et orientation glissent ensemble.
+  function cameraBiblio() {
+    const e = biblio.k;
+    const pc = poses.cheminee;
+    tmpV.copy(camera.position);
+    tmpQ.copy(camera.quaternion);
+    camera.position.lerpVectors(tmpV, pc.pos, e);
+    camera.position.y += Math.sin(Math.PI * e) * 2.5;
+    camera.quaternion.copy(tmpQ).slerp(pc.quat, Math.min(1, e * 1.15));
+  }
+
+  // ----- Enchaînement des animations -----
+
+  const etatBiblio = () => {
+    const l = biblio.ouvert;
+    return {
+      actif: biblio.actif, retour: biblio.retour, ouvert: l ? l.def.id : null,
+      pret: !!l && l.ouv >= 1 && !biblio.mouvement, planche: l ? l.planche : 0, planches: l ? l.pages.length / 2 : 0,
+    };
+  };
+  function notifier() { if (biblio.surChangement) biblio.surChangement(etatBiblio()); }
+
+  // Chaque demande attend la fin de la précédente : un clic pendant un mouvement est joué ensuite.
+  function enchainer(f) {
+    const p = biblio.file.then(f);
+    biblio.file = p.catch(() => {});
+    return p;
+  }
+
+  async function bouger(f) {
+    biblio.mouvement = true;
+    notifier();
+    try { await f(); } finally { biblio.mouvement = false; notifier(); }
+  }
+
+  function afficherPlanche(l, p) {
+    l.planche = p;
+    poserTexture(l.pageG.material, texPage(l, 2 * p));
+    poserTexture(l.pageD.material, texPage(l, 2 * p + 1));
+  }
+
+  const volVersLecteur = (l) => {
+    l.arc = 0.5;
+    Sons.jouer('carte');
+    return anim(950, (t) => { l.vol = douce(t); });
+  };
+  const retourTablette = (l) => {
+    l.arc = 1.4;
+    return anim(900, (t) => { l.vol = 1 - douce(t); }).then(() => Sons.jouer('poser', 0, { volume: 0.35 }));
+  };
+  const ouvrirCouverture = (l) => {
+    Sons.jouer('livreOuvre', 120);
+    return anim(800, (t) => { l.ouv = douce(t); });
+  };
+  const fermerCouverture = (l) => {
+    Sons.jouer('livreFerme', 380);
+    return anim(600, (t) => { l.ouv = 1 - douce(t); });
+  };
+
+  function ouvrirLivre(id) {
+    return enchainer(() => {
+      const l = biblio.livres.find((x) => x.def.id === id);
+      const ancien = biblio.ouvert;
+      if (!biblio.actif || biblio.retour || !l || ancien === l) return null;
+      biblio.carte = null;
+      return bouger(async () => {
+        if (ancien) await fermerCouverture(ancien);
+        biblio.ouvert = l;
+        afficherPlanche(l, 0);
+        preparerImages(l);
+        // Le livre rangé n'est pas encore sur la tablette que le suivant en sort déjà.
+        await Promise.all([ancien && retourTablette(ancien), attendre(ancien ? 380 : 0).then(() => volVersLecteur(l))]);
+        await ouvrirCouverture(l);
+      });
+    });
+  }
+
+  async function rangerLivre() {
+    const l = biblio.ouvert;
+    if (!l) return;
+    biblio.carte = null;
+    await bouger(async () => {
+      await fermerCouverture(l);
+      biblio.ouvert = null;
+      await retourTablette(l);
+    });
+  }
+
+  function tournerPage(sens) {
+    const l = biblio.ouvert;
+    if (!l || biblio.tours > 1) return Promise.resolve();
+    biblio.tours++;
+    return enchainer(() => bouger(async () => {
+      const p = l.planche;
+      const q = p + sens;
+      if (biblio.ouvert !== l || q < 0 || q >= l.pages.length / 2) return;
+      // En avant : la feuille porte la page de droite et, au verso, la future page de gauche ; dessous, la nouvelle page de droite.
+      if (sens > 0) {
+        poserTexture(l.recto.material, texPage(l, 2 * p + 1));
+        poserTexture(l.verso.material, texPage(l, 2 * q));
+        poserTexture(l.pageD.material, texPage(l, 2 * q + 1));
+      } else {
+        poserTexture(l.recto.material, texPage(l, 2 * q + 1));
+        poserTexture(l.verso.material, texPage(l, 2 * p));
+        poserTexture(l.pageG.material, texPage(l, 2 * q));
+      }
+      plierFeuille(l, sens > 0 ? 0 : Math.PI, 0);
+      l.feuille.visible = true;
+      biblio.carte = null;
+      Sons.jouer('livreOuvre', 0, { volume: 0.8, vitesse: 1.1 });
+      await anim(720, (t) => {
+        const e = douce(t);
+        plierFeuille(l, sens > 0 ? Math.PI * e : Math.PI * (1 - e), (sens * 1.5 * Math.sin(Math.PI * t)) / LIVRE.l);
+      });
+      afficherPlanche(l, q);
+      l.feuille.visible = false;
+      preparerImages(l);
+    })).finally(() => { biblio.tours--; });
+  }
+
+  function entrerBiblio() {
+    return enchainer(async () => {
+      if (biblio.actif) return;
+      biblio.actif = true;
+      survol = null;
+      glisse = null;
+      renderer.domElement.style.cursor = '';
+      await bouger(() => anim(1700, (t) => { biblio.k = douce(t); }));
+    });
+  }
+
+  async function quitter() {
+    if (!biblio.actif) return;
+    await rangerLivre();
+    biblio.retour = true;
+    biblio.survol = null;
+    notifier();
+    await anim(1500, (t) => { biblio.k = 1 - douce(t); });
+    biblio.actif = false;
+    biblio.retour = false;
+    notifier();
+  }
+
+  // Retour : le livre ouvert retourne sur la tablette ; sans livre ouvert, la caméra revient à la table.
+  const retourBiblio = () => enchainer(() => (biblio.ouvert ? rangerLivre() : quitter()));
+
+  // ----- Souris dans la bibliothèque -----
+
+  function viserBiblio(e) {
+    const r = renderer.domElement.getBoundingClientRect();
+    pointeur.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(pointeur, camera);
+    biblio.survol = null;
+    biblio.carte = null;
+    biblio.cote = 0;
+    const l = biblio.ouvert;
+    const cibles = biblio.retour ? [] : biblio.livres.filter((x) => x !== l && x.vol === 0).map((x) => x.g);
+    const lisible = l && l.ouv >= 1 && !l.feuille.visible;
+    if (lisible) cibles.push(l.pageD, l.pageG);
+    const hit = raycaster.intersectObjects(cibles, true)[0];
+    if (hit && lisible && (hit.object === l.pageD || hit.object === l.pageG)) {
+      const droite = hit.object === l.pageD;
+      const q = l.planche + (droite ? 1 : -1);
+      if (q >= 0 && q < l.pages.length / 2) biblio.cote = droite ? 1 : -1;
+      const p = l.pages[2 * l.planche + (droite ? 1 : 0)];
+      const x = hit.uv.x * PAGE.l;
+      const y = (1 - hit.uv.y) * PAGE.h;
+      const cas = (p.cases || []).find((c) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+      if (cas && cas.it.type === 'carte') biblio.carte = cas.it.item;
+    } else if (hit) {
+      let o = hit.object;
+      while (o && !o.userData.livre) o = o.parent;
+      biblio.survol = biblio.livres.find((x) => x.g === o) || null;
+    }
+    renderer.domElement.style.cursor = biblio.survol || biblio.cote ? 'pointer' : '';
+    if (biblio.carte) placerApercu(e.clientX - r.left, e.clientY - r.top, r);
+  }
+
+  function clicBiblio() {
+    if (biblio.survol) ouvrirLivre(biblio.survol.def.id);
+    else if (biblio.cote) tournerPage(biblio.cote);
+  }
+
+  // Grande image de la carte survolée dans un livre (avec son modèle s'il est prêt).
+  function imageBiblio(c) {
+    const e = toileItem({ type: 'carte', item: c });
+    if (!e.url) e.url = e.cv.toDataURL('image/png');
+    return e.url;
+  }
+
   // ---------- Souris et caméra ----------
 
   function brancherSouris(cv) {
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('pointerdown', (e) => {
       if (verrou) return;
+      if (biblio.actif) {
+        if (e.button === 0) appui = { x: e.clientX, y: e.clientY };
+        return;
+      }
       if (e.button === 2) {
         // On repart de l'endroit où se trouve la caméra, même si elle revenait encore à sa place.
         voulu.dAz = ecartAngle(cam.az, voulu.az);
@@ -4120,6 +5105,7 @@ const Table3D = (() => {
     });
     cv.addEventListener('pointermove', (e) => {
       if (verrou) return;
+      if (biblio.actif) return viserBiblio(e);
       if (glisse) {
         voulu.dAz = glisse.az - (e.clientX - glisse.x) * 0.008;
         voulu.dPol = clamp(glisse.pol - (e.clientY - glisse.y) * 0.005, POL_MIN - polaireBase(), POL_MAX - polaireBase());
@@ -4137,16 +5123,25 @@ const Table3D = (() => {
       if (e.button === 0 && appui) {
         const bouge = Math.hypot(e.clientX - appui.x, e.clientY - appui.y);
         appui = null;
+        if (biblio.actif) {
+          viserBiblio(e);
+          if (bouge < 6) clicBiblio();
+          return;
+        }
         viser(e);
-        if (bouge < 6 && survol && survol.marche && surClic) surClic(survol.marche.r, survol.marche.k);
+        if (bouge < 6 && survol && survol.marche && survol.accessible && surClic) surClic(survol.marche.r, survol.marche.k);
       }
     };
     cv.addEventListener('pointerup', relacher);
     cv.addEventListener('pointercancel', relacher);
-    cv.addEventListener('pointerleave', () => { if (!glisse) survol = null; });
+    cv.addEventListener('pointerleave', () => {
+      if (!glisse) survol = null;
+      biblio.survol = null;
+      biblio.carte = null;
+    });
   }
 
-  // Cartes accessibles du marché (cliquables) et bâtiments des deux cités (survol : aperçu de la carte).
+  // Cartes accessibles du marché (cliquables), cartes face visible et bâtiments des deux cités (survol : aperçu de la carte).
   function viser(e) {
     const r = renderer.domElement.getBoundingClientRect();
     pointeur.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -4156,31 +5151,60 @@ const Table3D = (() => {
       if (en.sortie) continue;
       const u = en.obj.userData;
       if (u.interieur) cibles.push(u.interieur);
-      else if (en.accessible) cibles.push(u.maillage);
+      else if (en.accessible || en.apercu) cibles.push(u.maillage || en.obj);
     }
     const hit = raycaster.intersectObjects(cibles, true)[0];
     let o = hit && hit.object;
     while (o && !o.userData.cle) o = o.parent;
     survol = o ? entites.get(o.userData.cle) || null : null;
-    renderer.domElement.style.cursor = survol && survol.marche ? 'pointer' : '';
-    if (survol && survol.obj.userData.carte) placerApercu(e.clientX - r.left, e.clientY - r.top, r);
+    renderer.domElement.style.cursor = survol && survol.marche && survol.accessible ? 'pointer' : '';
+    if (apercuSurvole()) placerApercu(e.clientX - r.left, e.clientY - r.top, r);
   }
 
-  // ---------- Aperçu de la carte d'un bâtiment survolé ----------
+  // ---------- Aperçu de ce qui est survolé (bâtiment, carte face visible, monument, découverte) ----------
 
   let apercu = null;
   const imagesApercu = new Map();
 
+  // Un aperçu : une clé (même clé, même image) et de quoi dessiner l'image la première fois.
+  const apercuCarte = (c) => ({ cle: 'carte|' + c.id, nom: c.name, image: () => imageFiche(c) });
+  const apercuDecouverte = (d) => ({ cle: 'dec|' + d.id, nom: d.nom, image: () => texDecouverte(d).image.toDataURL('image/png') });
+  const apercuMonument = (m) => ({
+    cle: `mon|${m.def.id}|${m.construites}`,
+    nom: m.def.nom,
+    image: () => {
+      const [cv, ctx] = toile(384, 260);
+      peindreMonument(ctx, m);
+      return cv.toDataURL('image/png');
+    },
+  });
+
+  function apercuSurvole() {
+    if (!survol) return null;
+    const c = survol.obj.userData.carte;
+    return c ? apercuCarte(c) : survol.apercu || null;
+  }
+
   function majApercu() {
-    const c = survol && survol.obj.userData.carte;
-    if (apercu.carte === c) return;
-    apercu.carte = c;
-    if (c) {
-      if (!imagesApercu.has(c.id)) imagesApercu.set(c.id, imageFiche(c));
-      apercu.img.src = imagesApercu.get(c.id);
-      apercu.img.alt = c.name;
+    // Dans un livre : la carte en grand ; sur la table : sa fiche résumée.
+    const c = biblio.actif && biblio.carte;
+    const a = biblio.actif
+      ? c && { cle: 'biblio|' + c.id, nom: c.name, image: () => imageBiblio(c) }
+      : apercuSurvole();
+    const cle = a ? a.cle : null;
+    if (apercu.cle === cle) return;
+    apercu.cle = cle;
+    if (a) {
+      // L'image du livre peut se compléter (modèle 3D rendu plus tard) : on ne la garde pas.
+      if (biblio.actif) apercu.img.src = a.image();
+      else {
+        if (!imagesApercu.has(cle)) imagesApercu.set(cle, a.image());
+        apercu.img.src = imagesApercu.get(cle);
+      }
+      apercu.img.alt = a.nom;
     }
-    apercu.el.classList.toggle('visible', !!c);
+    apercu.el.classList.toggle('grande', biblio.actif);
+    apercu.el.classList.toggle('visible', !!a);
   }
 
   // À côté du pointeur, du côté où il y a la place.
@@ -4271,6 +5295,8 @@ const Table3D = (() => {
     cam.vise.lerp(V(local.x * co + local.z * si, 0, -local.x * si + local.z * co), kv);
     cam.R += (v.R - cam.R) * kv;
     placerCamera(camera, cam.az, cam.pol, cam.R, cam.vise);
+    placerLivres(dt);
+    if (biblio.k > 0) cameraBiblio();
 
     // Flammes des bougies qui vacillent
     const tps = maintenant / 1000;
@@ -4292,7 +5318,8 @@ const Table3D = (() => {
       const u = e.obj.userData;
       const int = u.interieur;
       // Un bâtiment survolé monte plus haut qu'une carte, et s'avance vers la caméra.
-      e.lift += ((survol === e ? (int ? 0.4 : 0.22) : 0) - e.lift) * (1 - Math.exp(-dt / 70));
+      // Une carte encore recouverte ne se soulève pas : elle passerait à travers celles qui la couvrent.
+      e.lift += ((survol === e && (int || e.accessible) ? (int ? 0.4 : 0.22) : 0) - e.lift) * (1 - Math.exp(-dt / 70));
       e.pop = Math.max(0, e.pop - dt / 500);
       e.obj.position.copy(e.actuel.pos);
       e.obj.position.y += e.lift + Math.sin(e.pop * Math.PI) * 0.25;
@@ -4343,5 +5370,15 @@ const Table3D = (() => {
     VUES: VUES.map(({ id, nom }) => ({ id, nom })),
     vue: (id) => changerVue(VUES.findIndex((v) => v.id === id)),
     vueSuivante: (sens) => changerVue(vue + sens),
+    // Bibliothèque : entrer (caméra vers la cheminée), ouvrir un livre, tourner les pages, revenir d'un cran.
+    biblio: {
+      LIVRES: LIVRES.map(({ id, titre }) => ({ id, titre })),
+      entrer: entrerBiblio,
+      ouvrir: ouvrirLivre,
+      tourner: tournerPage,
+      retour: retourBiblio,
+      quitter: () => enchainer(quitter),
+      etat: etatBiblio,
+      surChangement: (f) => { biblio.surChangement = f; },    },
   };
 })();
