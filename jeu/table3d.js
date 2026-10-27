@@ -27,8 +27,9 @@ const Table3D = (() => {
   let glisse = null;
   let appui = null;
   let avant = performance.now();
-  let pion, jetons = [], pieces = [];
+  let pion, piste, plateauGroupe, jetons = [], pieces = [];
   const versCamera = new THREE.Vector3();
+  let verrou = false;           // pendant l'animation de début de partie : aucune interaction
 
   // Points de vue, dans le repère du joueur assis devant (+z vers lui) : le joueur 2 voit la même chose en miroir.
   // zone : rectangle [x0, x1, z0, z1] du plateau qui doit tenir à l'écran ; vise : point regardé (z), sinon le centre de la zone.
@@ -1261,7 +1262,8 @@ const Table3D = (() => {
     return t;
   }
 
-  // Dessus du plateau : bois marqueté, feutrines bordées d'un filet d'or, plaques de laiton pour les noms.
+  // Dessus du plateau : bois marqueté et rosaces. Les tapis de feutrine et les plaques des noms sont des objets à part,
+  // posés dessus pendant l'animation de début de partie.
   const DESSUS = { l: 10.9, p: 12.5 };
   const OR_FILET = '#d9b25a';
 
@@ -1284,48 +1286,6 @@ const Table3D = (() => {
     bord(0.1, 'rgba(255,225,170,.35)', 3);
     bord(0.22, 'rgba(255,225,170,.35)', 3);
 
-    // Feutrine encastrée : grain, creux ombré, double filet doré, losanges aux coins
-    const feutre = (x, z, l, p, couleur) => {
-      const x0 = X(x - l / 2), z0 = Z(z - p / 2), w = l * S, h = p * S;
-      const r = 0.12 * S;
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(x0, z0, w, h, r);
-      ctx.fillStyle = couleur;
-      ctx.fill();
-      ctx.clip();
-      for (let i = 0; i < (w * h) / 70; i++) {
-        ctx.fillStyle = `rgba(${alea() < 0.5 ? '0,0,0' : '255,255,255'},${0.025 + alea() * 0.04})`;
-        ctx.fillRect(x0 + alea() * w, z0 + alea() * h, 2, 2);
-      }
-      const cx = x0 + w / 2, cz = z0 + h / 2;
-      const g = ctx.createRadialGradient(cx, cz, Math.min(w, h) * 0.25, cx, cz, Math.max(w, h) * 0.7);
-      g.addColorStop(0, 'rgba(255,255,255,.04)');
-      g.addColorStop(1, 'rgba(0,0,0,.3)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x0, z0, w, h);
-      ctx.shadowColor = 'rgba(0,0,0,.8)';
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = 12;
-      ctx.strokeStyle = 'rgba(0,0,0,.55)';
-      ctx.beginPath(); ctx.roundRect(x0 - 6, z0 - 6, w + 12, h + 12, r); ctx.stroke();
-      ctx.restore();
-
-      ctx.strokeStyle = OR_FILET;
-      ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.roundRect(x0 - 7, z0 - 7, w + 14, h + 14, r + 7); ctx.stroke();
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.roundRect(x0 - 15, z0 - 15, w + 30, h + 30, r + 15); ctx.stroke();
-      ctx.fillStyle = OR_FILET;
-      [[x0 - 11, z0 - 11], [x0 + w + 11, z0 - 11], [x0 - 11, z0 + h + 11], [x0 + w + 11, z0 + h + 11]].forEach(([a, b]) => {
-        ctx.beginPath(); ctx.moveTo(a, b - 9); ctx.lineTo(a + 9, b); ctx.lineTo(a, b + 9); ctx.lineTo(a - 9, b); ctx.fill();
-      });
-    };
-    feutre(0, 0, 5.1, 3.5, '#1f4a35');          // marché
-    feutre(3.55, 0, 1.25, 3.5, '#22463f');      // découvertes
-    feutre(0.05, 4.25, 9.2, 2.8, '#1e3452');    // cité du joueur 1 (bleu)
-    feutre(-0.05, -4.25, 9.2, 2.8, '#4c1f25');  // cité du joueur 2 (rouge)
-    feutre(-4.6, 0, 0.72, 5.1, '#2b1a10');      // rainure de la piste militaire (bien à l'écart des cités)
-
     // Rosaces dorées dans les quatre coins
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
       const cx = X(sx * (DESSUS.l / 2 - 0.42));
@@ -1345,6 +1305,83 @@ const Table3D = (() => {
 
     return texture(cv);
   }
+
+  // Tapis de feutrine : grain, creux ombré, double filet doré, losanges aux coins.
+  // La toile déborde de MARGE_TAPIS autour du feutre pour loger le filet.
+  const MARGE_TAPIS = 0.16;
+  const S_TAPIS = 160;
+
+  function texTapis(l, p, couleur, graine) {
+    const S = S_TAPIS;
+    const k = S / 190; // les épaisseurs ont été réglées pour 190 px par unité
+    const L = Math.round((l + 2 * MARGE_TAPIS) * S);
+    const P = Math.round((p + 2 * MARGE_TAPIS) * S);
+    const [cv, ctx] = toile(L, P);
+    let g0 = graine;
+    const alea = () => ((g0 = (g0 * 16807) % 2147483647) - 1) / 2147483646;
+    const x0 = MARGE_TAPIS * S, z0 = MARGE_TAPIS * S, w = l * S, h = p * S;
+    const r = 0.12 * S;
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x0, z0, w, h, r);
+    ctx.fillStyle = couleur;
+    ctx.fill();
+    ctx.clip();
+    for (let i = 0; i < (w * h) / 70; i++) {
+      ctx.fillStyle = `rgba(${alea() < 0.5 ? '0,0,0' : '255,255,255'},${0.025 + alea() * 0.04})`;
+      ctx.fillRect(x0 + alea() * w, z0 + alea() * h, 2, 2);
+    }
+    const cx = x0 + w / 2, cz = z0 + h / 2;
+    const g = ctx.createRadialGradient(cx, cz, Math.min(w, h) * 0.25, cx, cz, Math.max(w, h) * 0.7);
+    g.addColorStop(0, 'rgba(255,255,255,.04)');
+    g.addColorStop(1, 'rgba(0,0,0,.3)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x0, z0, w, h);
+    ctx.shadowColor = 'rgba(0,0,0,.8)';
+    ctx.shadowBlur = 16 * k;
+    ctx.lineWidth = 12 * k;
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.beginPath(); ctx.roundRect(x0 - 6 * k, z0 - 6 * k, w + 12 * k, h + 12 * k, r); ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = OR_FILET;
+    ctx.lineWidth = 4 * k;
+    ctx.beginPath(); ctx.roundRect(x0 - 7 * k, z0 - 7 * k, w + 14 * k, h + 14 * k, r + 7 * k); ctx.stroke();
+    ctx.lineWidth = 1.5 * k;
+    ctx.beginPath(); ctx.roundRect(x0 - 15 * k, z0 - 15 * k, w + 30 * k, h + 30 * k, r + 15 * k); ctx.stroke();
+    ctx.fillStyle = OR_FILET;
+    const d = 11 * k, c = 9 * k;
+    [[x0 - d, z0 - d], [x0 + w + d, z0 - d], [x0 - d, z0 + h + d], [x0 + w + d, z0 + h + d]].forEach(([a, b]) => {
+      ctx.beginPath(); ctx.moveTo(a, b - c); ctx.lineTo(a + c, b); ctx.lineTo(a, b + c); ctx.lineTo(a - c, b); ctx.fill();
+    });
+    return texture(cv);
+  }
+
+  // Tapis encore roulé : la feutrine, un liseré doré à chaque bout, et la spirale vue par les tranches.
+  function texRouleau(couleur) {
+    const [cv, ctx] = toile(64, 256);
+    ctx.fillStyle = couleur;
+    ctx.fillRect(0, 0, 64, 256);
+    for (let y = 0; y < 256; y += 3) {
+      ctx.fillStyle = `rgba(0,0,0,${0.04 + (y % 7) * 0.008})`;
+      ctx.fillRect(0, y, 64, 1);
+    }
+    ctx.fillStyle = OR_FILET;
+    [10, 240].forEach((y) => ctx.fillRect(0, y, 64, 5));
+    const [cvT, ctxT] = toile(128, 128);
+    ctxT.fillStyle = nuance(couleur, -0.3);
+    ctxT.beginPath(); ctxT.arc(64, 64, 64, 0, Math.PI * 2); ctxT.fill();
+    ctxT.strokeStyle = nuance(couleur, 0.25);
+    ctxT.lineWidth = 3;
+    ctxT.beginPath();
+    for (let a = 0; a < Math.PI * 10; a += 0.1) ctxT.lineTo(64 + Math.cos(a) * (6 + a * 1.8), 64 + Math.sin(a) * (6 + a * 1.8));
+    ctxT.stroke();
+    ctxT.fillStyle = '#2a1a0c';
+    ctxT.beginPath(); ctxT.arc(64, 64, 6, 0, Math.PI * 2); ctxT.fill();
+    return { cote: texture(cv), tranche: texture(cvT) };
+  }
+
+  // Taille des plaques des noms (voir plaqueNom), pour le liseré de lumière quand elles se posent.
+  const PLAQUE = { l: 2.6, p: 0.38 };
 
   // Tapis d'Orient sous le plateau. Seule sa bordure dépasse (~150 px de chaque côté), c'est donc là que
   // se concentrent les motifs : liseré marine à fleurettes, large bande garance à étoiles et rosaces
@@ -1514,16 +1551,6 @@ const Table3D = (() => {
     return texture(cv);
   }
 
-  function texTexte(texte, couleur = '#f0d9a8') {
-    const [cv, ctx] = toile(512, 96);
-    ctx.fillStyle = couleur;
-    ctx.font = `bold 52px ${POLICE}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(texte, 256, 50);
-    return texture(cv);
-  }
-
   // ---------- Construction de la scène ----------
 
   const matBordCarte = () => new THREE.MeshStandardMaterial({ color: 0xe8dcc2, roughness: 0.9 });
@@ -1607,7 +1634,9 @@ const Table3D = (() => {
     const plateau = new THREE.Mesh(new THREE.BoxGeometry(DESSUS.l, 0.4, DESSUS.p), [cote, cote, dessus, cote, cote, cote]);
     plateau.position.y = -0.2;
     plateau.receiveShadow = true;
-    scene.add(plateau);
+    plateauGroupe = new THREE.Group();
+    scene.add(plateauGroupe);
+    plateauGroupe.add(plateau);
 
     // Cadre en bois sombre verni, biseauté, qui recouvre le bord du dessus
     const boisCadre = texBois(512, 512, '#4a2814', 7);
@@ -1622,26 +1651,27 @@ const Table3D = (() => {
     cadre.position.y = -0.4;
     cadre.castShadow = true;
     cadre.receiveShadow = true;
-    scene.add(cadre);
+    plateauGroupe.add(cadre);
 
     // Filet de laiton incrusté sur le dessus du cadre
     const laiton = new THREE.MeshStandardMaterial({ color: 0xd9b25a, metalness: 0.55, roughness: 0.35 });
     const filet = new THREE.Mesh(new THREE.ShapeGeometry(anneau([5.64, 6.44, 0.28], [5.6, 6.4, 0.25]), 6), laiton);
     filet.rotation.x = -Math.PI / 2;
     filet.position.y = 0.152;
-    scene.add(filet);
+    plateauGroupe.add(filet);
 
     // Coins de laiton rivetés
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
       const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.07, 8), laiton);
       coin.position.set(sx * 5.55, 0.18, sz * 6.35);
       coin.castShadow = true;
-      scene.add(coin);
+      plateauGroupe.add(coin);
       const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), laiton);
       rivet.position.set(sx * 5.55, 0.215, sz * 6.35);
-      scene.add(rivet);
+      plateauGroupe.add(rivet);
     });
 
+    construireTapis();
     construireDecor();
   }
 
@@ -2838,6 +2868,68 @@ const Table3D = (() => {
     return m;
   }
 
+  // Tapis de feutrine sous les zones du plateau. Chacun se déroule dans le sens indiqué (axe et sens).
+  const TAPIS = [
+    { x: 0.05, z: 4.25, l: 9.2, p: 2.8, couleur: '#1e3452', axe: 'x', sens: 1 },    // cité du joueur 1 (bleu)
+    { x: -0.05, z: -4.25, l: 9.2, p: 2.8, couleur: '#4c1f25', axe: 'x', sens: -1 }, // cité du joueur 2 (rouge)
+    { x: 0, z: 0, l: 5.1, p: 3.5, couleur: '#1f4a35', axe: 'x', sens: 1 },          // marché
+    { x: 3.55, z: 0, l: 1.25, p: 3.5, couleur: '#22463f', axe: 'z', sens: 1 },      // découvertes
+    { x: -4.6, z: 0, l: 0.72, p: 5.1, couleur: '#2b1a10', axe: 'z', sens: -1 },     // rainure de la piste militaire
+  ];
+
+  function construireTapis() {
+    TAPIS.forEach((t, i) => {
+      const W = t.l + 2 * MARGE_TAPIS;
+      const P = t.p + 2 * MARGE_TAPIS;
+      const map = texTapis(t.l, t.p, t.couleur, 42 + i * 7);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(W, P), new THREE.MeshStandardMaterial({
+        map, transparent: true, depthWrite: false, roughness: 0.95,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(t.x, 0.001, t.z);
+      m.receiveShadow = true;
+      scene.add(m);
+      // Le rouleau : un cylindre couché perpendiculairement au sens du déroulé.
+      const tex = texRouleau(t.couleur);
+      const cote = new THREE.MeshStandardMaterial({ map: tex.cote, roughness: 0.9 });
+      const tranche = new THREE.MeshStandardMaterial({ map: tex.tranche, roughness: 0.9 });
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, t.axe === 'x' ? P : W, 28), [cote, tranche, tranche]);
+      cyl.castShadow = true;
+      if (t.axe === 'x') cyl.rotation.x = Math.PI / 2; else cyl.rotation.z = Math.PI / 2;
+      const rouleau = new THREE.Group();
+      rouleau.add(cyl);
+      rouleau.visible = false;
+      scene.add(rouleau);
+      Object.assign(t, { mesh: m, rouleau, cyl, W, P, r0: 0.07 + 0.012 * (t.axe === 'x' ? W : P) });
+    });
+  }
+
+  // p : part déroulée (0 → rien, 1 → tapis entier).
+  function derouler(t, p) {
+    const long = t.axe === 'x' ? t.W : t.P;
+    const vu = p * long;
+    const m = t.mesh;
+    m.visible = p > 0.001;
+    const q = Math.max(p, 1e-4);
+    const debut = (t.axe === 'x' ? t.x : t.z) - t.sens * long / 2;
+    const centre = debut + t.sens * vu / 2;
+    const map = m.material.map;
+    if (t.axe === 'x') {
+      m.scale.set(q, 1, 1);
+      m.position.x = centre;
+      map.repeat.x = q;
+      map.offset.x = t.sens > 0 ? 0 : 1 - q;
+    } else {
+      // Axe z : le haut de la toile (v = 1) est du côté −z.
+      m.scale.set(1, q, 1);
+      m.position.z = centre;
+      map.repeat.y = q;
+      map.offset.y = t.sens > 0 ? 1 - q : 0;
+    }
+    return debut + t.sens * vu;
+  }
+
   // Épée longue, garde vers l'origine, lame vers +y : lame à gouttière (pleine) taillée en facettes, pointe effilée,
   // garde aux quillons recourbés vers la lame, poignée en cuir ligaturé, pommeau en roue.
   function epee(lame = 8) {
@@ -3293,6 +3385,7 @@ const Table3D = (() => {
   const PISTE_X = -4.6;
   function construirePiste() {
     const g = new THREE.Group();
+    piste = g;
     const x = PISTE_X;
     const demi = 9.5 * CASE;               // bout des cases
     const hz = demi + 0.38;                // le socle porte aussi les tours
@@ -3514,6 +3607,7 @@ const Table3D = (() => {
     e.duree = opts.duree || 420 + d * 55;
     e.arc = opts.arc ?? (d > 1 ? Math.min(1.8, 0.4 + d * 0.14) : 0.22);
     e.fin = opts.fin || null;
+    finPlacements = Math.max(finPlacements, e.t0 + e.duree);
   }
 
   function retirer(e) {
@@ -3541,7 +3635,7 @@ const Table3D = (() => {
   }
 
   // Trésor du joueur (voir tresor.js), tourné pour que le coffre s'ouvre face à lui.
-  function majPieces(ji, n, origine, sens) {
+  function majPieces(ji, n, origine, sens, intro = false) {
     let groupe = pieces[ji];
     if (!groupe) {
       groupe = new THREE.Group();
@@ -3555,13 +3649,16 @@ const Table3D = (() => {
     if (groupe.userData.n === n) return;
     groupe.userData.n = n;
     groupe.clear();
-    groupe.add(Tresor.construire(n));
+    const tresor = Tresor.construire(n);
+    groupe.add(tresor);
+    if (intro) attentes.push(chute(tresor, 300));
   }
 
   // ---------- Synchronisation avec l'état du jeu ----------
 
   // devant : joueur assis côté caméra (0 = côté +z, 1 = côté −z).
-  function sync(s, { devant }) {
+  // intro : premier dressage de la table, tout tombe d'en haut en cascade (une cascade par zone).
+  function sync(s, { devant, intro = false }) {
     voulu.az = devant === 1 ? Math.PI : 0;
     const versLui = devant === 1 ? Math.PI : 0;
     for (const e of entites.values()) if (!e.sortie) e.vivant = false;
@@ -3574,7 +3671,7 @@ const Table3D = (() => {
       const acc = s.phase === 'jeu' && Jeu.estAccessible(r, k);
       const nouvelle = !e.cible;
       placer(e, V((en.slot - 2.5) * PAS_X, CARTE.e / 2, (r - 1) * PAS_Z), versLui, en.visible ? 0 : Math.PI,
-        nouvelle ? { chute: 3.5, delai: n++ * 45, duree: 650, arc: 0 } : {});
+        !nouvelle ? {} : intro ? { chute: 11, delai: n++ * 70, duree: 900, arc: 0 } : { chute: 3.5, delai: n++ * 45, duree: 650, arc: 0 });
       e.marche = { r, k };
       majApparence(e, acc, acc ? Jeu.calculerCout(s.courant, c.cout, c) : null, true);
     }));
@@ -3646,18 +3743,18 @@ const Table3D = (() => {
         placer(e, P(1.75 + i * 0.98, 0.02, 4.45), rot, 0);
       });
 
-      majPieces(ji, j.or, P(-3.98, 0, 4.3), sens);
+      majPieces(ji, j.or, P(-3.98, 0, 4.3), sens, intro);
       if (!plaques[ji] || plaques[ji].userData.nom !== j.nom) {
         if (plaques[ji]) scene.remove(plaques[ji]);
         plaques[ji] = plaqueNom(ji, j.nom);
-        plaques[ji].userData.nom = j.nom;
       }
     });
 
     // Découvertes disponibles
     s.decouvertesVisibles.forEach((d, i) => {
       const e = obtenir('dec|' + d.id, () => entiteTuile(0.9, 0.56, texDecouverte(d)));
-      placer(e, V(3.55, 0.02, (i - 1.5) * 0.8), versLui, 0, e.cible ? {} : { chute: 2 });
+      placer(e, V(3.55, 0.02, (i - 1.5) * 0.8), versLui, 0,
+        e.cible ? {} : intro ? { chute: 11, delai: i * 180, duree: 900, arc: 0 } : { chute: 2 });
     });
 
     // Piste militaire
@@ -3680,11 +3777,180 @@ const Table3D = (() => {
 
   function vente(uid, ji) { ventes.set(uid, ji); }
 
+  // ---------- Animation de début de partie ----------
+
+  // Petites animations à durée fixe, menées par la boucle de rendu : maj(t) reçoit t de 0 à 1.
+  const tweens = new Set();
+  const attentes = [];          // chutes en cours pendant le dressage de la table
+  let finPlacements = 0;        // fin du dernier déplacement d'entité lancé
+
+  function anim(duree, maj, delai = 0) {
+    return new Promise((fin) => tweens.add({ t0: performance.now() + delai, duree: Math.max(1, duree), maj, fin }));
+  }
+  const attendre = (ms) => anim(ms, () => {});
+  const sortie3 = (t) => 1 - (1 - t) ** 3;
+  const douce = (t) => (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2);
+
+  // L'objet tombe de `haut` au-dessus de sa place (hors du champ), touche le plateau et rebondit à peine.
+  function chute(obj, delai, haut = 11, duree = 800) {
+    const y = obj.position.y;
+    obj.position.y = y + haut;
+    return anim(duree, (t) => {
+      obj.position.y = t < 0.72 ? y + haut * (1 - (t / 0.72) ** 2) : y + 0.12 * Math.sin(((t - 0.72) / 0.28) * Math.PI);
+    }, delai);
+  }
+
+  // Table vide : plus de plateau, de tapis, de noms ni de pièces ; la caméra revient en vue globale côté joueur 1.
+  function introPreparer() {
+    verrou = true;
+    glisse = null;
+    appui = null;
+    survol = null;
+    renderer.domElement.style.cursor = '';
+    for (const e of [...entites.values()]) retirer(e);
+    ventes.clear();
+    plaques.forEach((p) => p && scene.remove(p));
+    plaques.length = 0;
+    pieces.forEach((g) => g && scene.remove(g));
+    pieces.length = 0;
+    plateauGroupe.visible = false;
+    TAPIS.forEach((t) => { derouler(t, 0); t.rouleau.visible = false; });
+    piste.visible = false;
+    pion.userData.cible = undefined;
+    pion.position.z = 0;
+    jetons.forEach((j) => { j.userData.pris = false; j.scale.setScalar(1); });
+    vue = VUES.findIndex((v) => v.id === 'globale');
+    Object.assign(voulu, { az: 0, dAz: 0, dPol: 0 });
+  }
+
+  // Le plateau nu descend doucement sur la nappe en apparaissant.
+  function introPlateau() {
+    const mats = new Set();
+    plateauGroupe.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
+    mats.forEach((m) => { m.transparent = true; m.opacity = 0; m.needsUpdate = true; });
+    plateauGroupe.visible = true;
+    return anim(1100, (t) => {
+      plateauGroupe.position.y = 1.5 * (1 - sortie3(t));
+      mats.forEach((m) => { m.opacity = Math.min(1, t * 1.6); });
+    }).then(() => mats.forEach((m) => { m.transparent = false; m.opacity = 1; m.needsUpdate = true; }));
+  }
+
+  // Les plaques dorées glissent depuis la gauche de chaque joueur (−x pour le joueur 1, +x pour celui d'en face),
+  // flottent un instant au-dessus de leur place puis tombent sur le plateau.
+  function introBandeaux(noms) {
+    return Promise.all(noms.map((nom, ji) => {
+      const p = plaqueNom(ji, nom);
+      p.userData.nom = nom;
+      plaques[ji] = p;
+      const x0 = ji === 0 ? -16 : 16;
+      const h = 2.2;
+      const y = p.position.y;
+      p.position.set(x0, h, p.position.z);
+      return anim(1400, (t) => {
+        const q = sortie3(t);
+        p.position.x = x0 * (1 - q);
+        p.position.y = h + Math.sin(t * Math.PI * 3) * 0.12 * (1 - q);
+        p.rotation.x = Math.sin(t * Math.PI * 4) * 0.12 * (1 - q);
+      }, ji * 250)
+        .then(() => anim(380, (t) => { p.position.y = y + h * (1 - t * t); p.rotation.x = 0; }))
+        .then(() => {
+          impact(p.position);
+          return anim(300, (t) => { p.position.y = y + Math.sin(t * Math.PI) * 0.06; });
+        });
+    }));
+  }
+
+  let texLisere = null;
+
+  // Contact d'une plaque : un liseré de lumière s'élargit autour d'elle et un peu de poussière s'envole.
+  function impact(pos) {
+    if (!texLisere) {
+      const [cv, ctx] = toile(512, 128);
+      ctx.shadowColor = '#ffd77a';
+      ctx.shadowBlur = 30;
+      ctx.strokeStyle = '#ffe18c';
+      ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.roundRect(40, 34, 432, 60, 30); ctx.stroke();
+      texLisere = texture(cv);
+    }
+    const lueur = new THREE.Mesh(
+      new THREE.PlaneGeometry(PLAQUE.l * 512 / 432, PLAQUE.p * 128 / 60),
+      new THREE.MeshBasicMaterial({ map: texLisere, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    lueur.rotation.x = -Math.PI / 2;
+    lueur.position.set(pos.x, 0.05, pos.z);
+    scene.add(lueur);
+
+    const geo = new THREE.SphereGeometry(0.03, 6, 4);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xeadcb4, transparent: true, depthWrite: false });
+    const grains = Array.from({ length: 22 }, (_, i) => {
+      const a = (i / 22) * Math.PI * 2;
+      const d = new THREE.Mesh(geo, mat);
+      d.userData = { x: pos.x + Math.cos(a) * PLAQUE.l * 0.5, z: pos.z + Math.sin(a) * PLAQUE.p * 0.6, vx: Math.cos(a) * 0.5, vz: Math.sin(a) * 0.35, vy: 0.25 + (i % 3) * 0.1 };
+      scene.add(d);
+      return d;
+    });
+    anim(650, (t) => {
+      lueur.scale.setScalar(1 + sortie3(t) * 0.35);
+      lueur.material.opacity = 1 - t;
+      mat.opacity = 0.8 * (1 - t);
+      grains.forEach((d) => {
+        const u = d.userData;
+        d.position.set(u.x + u.vx * sortie3(t), 0.04 + u.vy * Math.sin(t * Math.PI), u.z + u.vz * sortie3(t));
+      });
+    }).then(() => {
+      [lueur, ...grains].forEach((o) => scene.remove(o));
+      lueur.geometry.dispose();
+      lueur.material.dispose();
+      geo.dispose();
+      mat.dispose();
+    });
+  }
+
+  // Chaque tapis arrive roulé, se pose au bord de sa zone et se déroule ; le rouleau maigrit à mesure qu'il avance.
+  function introTapis() {
+    return Promise.all(TAPIS.map((t, i) => {
+      const long = t.axe === 'x' ? t.W : t.P;
+      const rc = 0.03;
+      const r = t.rouleau;
+      const poser = (p, y = 0) => {
+        const bord = derouler(t, p);
+        const rr = Math.sqrt(t.r0 * t.r0 * (1 - p) + rc * rc);
+        t.cyl.scale.set(rr, 1, rr);
+        if (t.axe === 'x') r.position.set(bord, rr + 0.002 + y, t.z);
+        else r.position.set(t.x, rr + 0.002 + y, bord);
+        const angle = (p * long) / ((t.r0 + rc) / 2);
+        if (t.axe === 'x') r.rotation.set(0, 0, -t.sens * angle);
+        else r.rotation.set(t.sens * angle, 0, 0);
+      };
+      const h = 3.5;
+      poser(0, h);
+      return anim(650, (k) => {
+        r.visible = true;
+        poser(0, k < 0.75 ? h * (1 - (k / 0.75) ** 2) : 0.08 * Math.sin(((k - 0.75) / 0.25) * Math.PI));
+      }, i * 200)
+        .then(() => anim(1300 + long * 60, (k) => poser(douce(k))))
+        .then(() => anim(220, (k) => r.scale.setScalar(1 - k)))
+        .then(() => { r.visible = false; r.scale.setScalar(1); });
+    }));
+  }
+
+  // Les derniers éléments tombent en même temps, chaque zone en cascade : marché, découvertes, piste, pièces.
+  function introDetails(s) {
+    attentes.length = 0;
+    finPlacements = 0;
+    piste.visible = true;
+    piste.children.forEach((o, i) => attentes.push(chute(o, i * 45)));
+    sync(s, { devant: 0, intro: true });
+    return Promise.all([...attentes.splice(0), attendre(finPlacements - performance.now())]);
+  }
+
   // ---------- Souris et caméra ----------
 
   function brancherSouris(cv) {
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('pointerdown', (e) => {
+      if (verrou) return;
       if (e.button === 2) {
         // On repart de l'endroit où se trouve la caméra, même si elle revenait encore à sa place.
         voulu.dAz = ecartAngle(cam.az, voulu.az);
@@ -3699,6 +3965,7 @@ const Table3D = (() => {
       }
     });
     cv.addEventListener('pointermove', (e) => {
+      if (verrou) return;
       if (glisse) {
         voulu.dAz = glisse.az - (e.clientX - glisse.x) * 0.008;
         voulu.dPol = clamp(glisse.pol - (e.clientY - glisse.y) * 0.005, POL_MIN - polaireBase(), POL_MAX - polaireBase());
@@ -3887,6 +4154,13 @@ const Table3D = (() => {
       if (t >= 1 && e.fin) { const f = e.fin; e.fin = null; f(e); }
     }
 
+    for (const tw of tweens) {
+      const t = (maintenant - tw.t0) / tw.duree;
+      if (t < 0) continue;
+      tw.maj(Math.min(1, t));
+      if (t >= 1) { tweens.delete(tw); tw.fin(); }
+    }
+
     if (pion && pion.userData.cible !== undefined) {
       pion.position.z += (pion.userData.cible - pion.position.z) * (1 - Math.exp(-dt / 250));
     }
@@ -3902,6 +4176,8 @@ const Table3D = (() => {
 
   return {
     init, sync, vente, imageCarte, imageCarteComplete, imageCout, imageEffet,
+    introPreparer, introPlateau, introBandeaux, introTapis, introDetails,
+    verrouiller: (v) => { verrou = v; },
     // Position du fanion sur la carte, en fraction de la carte (pour l'animation de sortie).
     fanion: (c) => ({
       x: FANION.x0 / CW, y: FANION.haut / CH, l: FANION.l / CW, h: hauteurFanion(c) / CH,
