@@ -3735,53 +3735,104 @@ const Table3D = (() => {
     if (intro) attentes.push(chute(tresor, 300));
   }
 
-  // Bandeau de production posé entre la cité et le marché : or, puis bois argile pierre, puis verre papyrus,
-  // chaque icône surmontée de ce qu'a (or) ou produit (ressources) le joueur. Une ressource non produite est estompée.
+  // Bandeau de production posé entre la cité et le marché : or, puis bois argile pierre, puis verre papyrus.
+  // Chaque case porte le petit modèle 3D de la ressource, et par-dessus, en HTML, ce qu'a (or) ou produit
+  // (ressources) le joueur. Une ressource non produite est estompée.
   const GROUPES_PROD = [['or'], ['bois', 'argile', 'pierre'], ['verre', 'papyrus']];
-  const PROD = { case: 192, ecart: 0.5, l: 5.4, z: 2.3 };
+  const PROD = { ecart: 0.5, l: 5.4, z: 2.3, taille: 0.62 };
   const bandeaux = [];
 
-  function texProduction(valeurs) {
-    const T = PROD.case;
+  function creerBandeau(ji) {
+    const g = new THREE.Group();
+    g.position.set(0, 0, ji === 0 ? PROD.z : -PROD.z);
+    g.rotation.y = ji === 0 ? 0 : Math.PI;
     const nCases = GROUPES_PROD.flat().length + PROD.ecart * (GROUPES_PROD.length - 1);
-    const [cv, ctx] = toile(Math.round(nCases * T), T);
-    let x = 0;
+    const pas = PROD.l / nCases;
+    const cases = {};
+    let x = -PROD.l / 2;
     GROUPES_PROD.forEach((groupe, gi) => {
-      if (gi) x += PROD.ecart * T;
+      if (gi) x += PROD.ecart * pas;
       for (const r of groupe) {
-        const n = valeurs[r];
-        const cx = x + T / 2, cy = T / 2;
-        ctx.globalAlpha = n ? 1 : 0.55;
-        if (r === 'or') dessinerPiece(ctx, cx, cy, T * 0.36, n);
-        else {
-          dessinerRessource(ctx, x + T * 0.12, T * 0.12, T * 0.76, r);
-          chiffre(ctx, n, cx, cy + T * 0.04, T * 0.34);
-        }
-        x += T;
+        const modele = Icones.objet(r);
+        // Mis à l'échelle sur sa plus grande dimension, posé sur le plateau.
+        const boite = new THREE.Box3().setFromObject(modele);
+        const dim = boite.getSize(V(0, 0, 0));
+        const k = PROD.taille / Math.max(dim.x, dim.y, dim.z);
+        const support = new THREE.Group();
+        modele.scale.setScalar(k);
+        modele.position.y = -boite.min.y * k;
+        support.add(modele);
+        support.position.set(x + pas / 2, 0, 0);
+        const materiaux = [];
+        modele.traverse((o) => {
+          if (!o.isMesh) return;
+          o.castShadow = true;
+          o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+          materiaux.push(...[].concat(o.material));
+        });
+        materiaux.forEach((m) => { m.userData.opacite = m.opacity; m.userData.transparent = m.transparent; });
+        g.add(support);
+        const etiquette = document.createElement('span');
+        etiquette.className = 'compte-prod';
+        conteneur.append(etiquette);
+        cases[r] = { support, modele, materiaux, etiquette, base: modele.rotation.y, hauteur: dim.y * k, phase: Math.random() * 6, n: null };
+        x += pas;
       }
     });
-    ctx.globalAlpha = 1;
-    return { tex: texture(cv), ratio: cv.width / cv.height };
+    g.userData = { cases, pas };
+    scene.add(g);
+    return g;
   }
 
   function majProduction(ji, j, intro = false) {
+    if (typeof Icones === 'undefined' || !Icones.objet) return;
     const valeurs = { or: j.or, ...Jeu.production(j).fixe };
-    const cle = GROUPES_PROD.flat().map((r) => valeurs[r]).join(',');
-    let m = bandeaux[ji];
-    if (m && m.userData.cle === cle) return;
-    const { tex, ratio } = texProduction(valeurs);
-    if (!m) {
-      m = new THREE.Mesh(new THREE.PlaneGeometry(PROD.l, PROD.l / ratio),
-        new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.9 }));
-      m.rotation.set(-Math.PI / 2, 0, ji === 0 ? 0 : Math.PI);
-      m.position.set(0, 0.006, ji === 0 ? PROD.z : -PROD.z);
-      scene.add(m);
-      bandeaux[ji] = m;
-      if (intro) attentes.push(chute(m, 300));
-    } else m.material.map.dispose();
-    m.material.map = tex;
-    m.material.needsUpdate = true;
-    m.userData.cle = cle;
+    let g = bandeaux[ji];
+    if (!g) {
+      g = bandeaux[ji] = creerBandeau(ji);
+      if (intro) attentes.push(chute(g, 300));
+    }
+    for (const [r, c] of Object.entries(g.userData.cases)) {
+      const n = valeurs[r] || 0;
+      if (c.n === n) continue;
+      c.n = n;
+      c.etiquette.textContent = n;
+      c.etiquette.classList.toggle('nul', !n);
+      c.materiaux.forEach((m) => {
+        m.transparent = n ? m.userData.transparent : true;
+        m.opacity = n ? m.userData.opacite : m.userData.opacite * 0.4;
+        m.needsUpdate = true;
+      });
+    }
+  }
+
+  // À chaque image : les modèles se balancent doucement et les chiffres suivent leur modèle à l'écran.
+  const pointEcran = new THREE.Vector3();
+  function majBandeaux(tps) {
+    const larg = conteneur.clientWidth;
+    const haut = conteneur.clientHeight;
+    const cache = biblio.k > 0.05 || !plateauGroupe.visible;
+    bandeaux.forEach((g) => {
+      if (!g) return;
+      const { cases, pas } = g.userData;
+      // Taille du chiffre : suit la taille d'une case à l'écran.
+      camera.updateMatrixWorld();
+      g.updateMatrixWorld();
+      const a = pointEcran.set(0, 0, 0).applyMatrix4(g.matrixWorld).project(camera).clone();
+      const b = pointEcran.set(pas, 0, 0).applyMatrix4(g.matrixWorld).project(camera);
+      const px = Math.hypot((b.x - a.x) * larg / 2, (b.y - a.y) * haut / 2);
+      const police = `${clamp(px * 0.42, 10, 30).toFixed(1)}px`;
+      for (const c of Object.values(cases)) {
+        c.modele.rotation.y = c.base + Math.sin(tps * 0.7 + c.phase) * 0.35;
+        const e = c.etiquette;
+        pointEcran.set(0, c.hauteur * 0.5, 0).applyMatrix4(c.support.matrixWorld).project(camera);
+        const visible = !cache && g.visible && pointEcran.z < 1 && Math.abs(pointEcran.x) < 1.05 && Math.abs(pointEcran.y) < 1.05;
+        e.style.display = visible ? '' : 'none';
+        if (!visible) continue;
+        e.style.transform = `translate(${((pointEcran.x + 1) / 2 * larg).toFixed(1)}px, ${((1 - pointEcran.y) / 2 * haut).toFixed(1)}px) translate(-50%, -50%)`;
+        e.style.fontSize = police;
+      }
+    });
   }
 
   // ---------- Synchronisation avec l'état du jeu ----------
@@ -5352,6 +5403,7 @@ const Table3D = (() => {
     });
 
     majApercu();
+    majBandeaux(tps);
     renderer.render(scene, camera);
     requestAnimationFrame(boucle);
   }
