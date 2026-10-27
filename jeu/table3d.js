@@ -2234,13 +2234,16 @@ const Table3D = (() => {
   function rouleaux() {
     const racine = new THREE.Group();
     const g = new THREE.Group();
-    g.position.y = 0.006; // posés sur le tapis, un peu plus haut que la table
+    // Posés sur le tapis, qui est surélevé et tiré vers la caméra en profondeur (polygonOffset) : on les monte franchement
+    // au-dessus, et ce qui est à plat (feuille, pans du ruban) est tiré vers la caméra plus fort que le tapis.
+    g.position.y = 0.012;
     racine.add(g);
     const texCorps = texRouleauParchemin();
     const bois = matLisse(0x4a2a12, { roughness: 0.38 });
     const tranche = matLisse(0xcfb47c, { roughness: 0.9, side: THREE.DoubleSide });
     const creux = matLisse(0x4a3418, { roughness: 1 });
-    const rouge = matLisse(0x9e2a24, { roughness: 0.55, side: THREE.DoubleSide });
+    const AU_DESSUS = { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 };
+    const rouge = matLisse(0x9e2a24, { roughness: 0.55, side: THREE.DoubleSide, ...AU_DESSUS });
     const cire = matLisse(0x8e1712, { roughness: 0.28, metalness: 0.05 });
     const pommeau = tour([[0, 0], [0.026, 0], [0.034, 0.012], [0.024, 0.028], [0.022, 0.04], [0.04, 0.06], [0.046, 0.08], [0.036, 0.1], [0.014, 0.112], [0, 0.116]], 12);
 
@@ -2339,7 +2342,7 @@ const Table3D = (() => {
       pf.setXYZ(i, pf.getX(i), y, z);
     }
     geoF.computeVertexNormals();
-    const feuille = objet(geoF, new THREE.MeshStandardMaterial({ map: texFeuille(), roughness: 0.9, side: THREE.DoubleSide, alphaTest: 0.5 }), 0, 0, 0.16);
+    const feuille = objet(geoF, new THREE.MeshStandardMaterial({ map: texFeuille(), roughness: 0.9, side: THREE.DoubleSide, alphaTest: 0.5, ...AU_DESSUS }), 0, 0, 0.16);
     feuille.castShadow = true;
     g.add(feuille);
     return racine;
