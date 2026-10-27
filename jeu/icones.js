@@ -643,7 +643,7 @@ const Icones = (() => {
         sortie.width = sortie.height = cote;
         sortie.getContext('2d').drawImage(c, x0, y0, x1 - x0, y1 - y0,
           (cote - (x1 - x0)) / 2, (cote - (y1 - y0)) / 2, x1 - x0, y1 - y0);
-        rognees[res] = { canvas: sortie, url: sortie.toDataURL('image/png') };
+        rognees[res] = { canvas: sortie, url: sortie.toDataURL('image/png'), cadre: { x: x0, y: y0, l: x1 - x0, h: y1 - y0 } };
         ok();
       };
       im.src = image(res);
@@ -652,5 +652,37 @@ const Icones = (() => {
 
   const charger = () => Promise.all(Object.keys(CONSTRUCTEURS).map(rogner));
 
-  return { image, animer, charger, rognee: (res) => rognees[res], RESSOURCES: Object.keys(CONSTRUCTEURS) };
+  // Petites icônes vivantes (bandeaux) : le modèle 3D se balance doucement dans un canvas de `taille` px,
+  // recadré comme l'icône rognée. Une seule boucle d'animation pour toutes ; un canvas retiré du document est oublié.
+  const vivantes = new Set();
+
+  function vivante(res, taille) {
+    if (!renderer) init();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = taille;
+    const { scene, pivot } = construire(res);
+    const c = rognees[res] && rognees[res].cadre;
+    // Marge pour que le modèle ne sorte pas du cadre en pivotant.
+    const cote = c ? Math.min(TAILLE, Math.max(c.l, c.h) * 1.15) : TAILLE;
+    const cadre = c ? { x: c.x + c.l / 2 - cote / 2, y: c.y + c.h / 2 - cote / 2, cote } : { x: 0, y: 0, cote };
+    const v = { canvas, scene, pivot, cadre, base: pivot.rotation.y, phase: Math.random() * Math.PI * 2 };
+    if (!vivantes.size) requestAnimationFrame(balancer);
+    vivantes.add(v);
+    return canvas;
+  }
+
+  function balancer(t) {
+    for (const v of vivantes) {
+      if (!v.canvas.isConnected) { vivantes.delete(v); continue; }
+      v.pivot.rotation.y = v.base + Math.sin(t / 1400 + v.phase) * 0.55;
+      renderer.render(v.scene, camera);
+      const ctx = v.canvas.getContext('2d');
+      const { x, y, cote } = v.cadre;
+      ctx.clearRect(0, 0, v.canvas.width, v.canvas.height);
+      ctx.drawImage(renderer.domElement, x, y, cote, cote, 0, 0, v.canvas.width, v.canvas.height);
+    }
+    if (vivantes.size) requestAnimationFrame(balancer);
+  }
+
+  return { image, animer, vivante, charger, rognee: (res) => rognees[res], RESSOURCES: Object.keys(CONSTRUCTEURS) };
 })();
