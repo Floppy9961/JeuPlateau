@@ -18,6 +18,7 @@ const Victoire = (() => {
   let calque = null;
 
   function arreter() {
+    if (typeof VR3D !== 'undefined') VR3D.arreter();
     if (calque) calque.remove();
     calque = null;
   }
@@ -290,6 +291,8 @@ const Victoire = (() => {
   }
 
   function jouer(type, nom) {
+    // Dans le casque : la même scène, en 3D devant le joueur (vr3d.js).
+    if (typeof VR !== 'undefined' && VR.actif() && typeof VR3D !== 'undefined') return VR3D.victoire(type, nom).catch(() => VR3D.arreter());
     const f = { militaire, savoir, civile }[type] || civile;
     return f(nom).catch(() => arreter());
   }

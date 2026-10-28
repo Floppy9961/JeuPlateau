@@ -55,6 +55,9 @@ const Curseurs = (() => {
   let dernier = '';
   let doigtPose = false;   // téléphone : un doigt survole la table
   let dernierEnvoi = 0;
+  // Pendant une session de casque, la page du PC n'est presque plus redessinée : une flèche dessinée par elle
+  // traînerait loin derrière la souris. Le curseur du système reprend la main jusqu'à la sortie.
+  let enCasque = false;
 
   function dessiner(c, forme, couleur) {
     if (c.dessin === forme + couleur) return;
@@ -117,6 +120,30 @@ const Curseurs = (() => {
   // Dans le casque (vr.js), ce que vise le laser remplace la souris : undefined hors du casque.
   let visee = undefined;
 
+  // Choix des monuments : la page montre des tuiles, le casque des maquettes (vr3d.js). Le curseur n'y aide pas :
+  // chacun envoie le monument qu'il survole, et celui de l'adversaire est mis en lumière chez l'autre, à sa couleur.
+  let monumentMoi = null;
+  let monumentAdv = null;
+  function survolMonument(id) {
+    if (id === monumentMoi) return;
+    monumentMoi = id;
+    if (Reseau.enLigne()) Reseau.envoyer({ t: 'monument', id });
+  }
+  function majMonumentAdverse() {
+    const id = Reseau.enLigne() ? monumentAdv : null;
+    document.querySelectorAll('.draft-monuments .tuile[data-monument]').forEach((b) => {
+      const vise = b.dataset.monument === id && !b.classList.contains('pris');
+      b.classList.toggle('vise-adverse', vise);
+      if (vise) b.style.setProperty('--c-adverse', adv.couleur);
+    });
+  }
+  // Survol à la souris (dans le casque, c'est vr3d.js qui le dit).
+  document.addEventListener('pointerover', (e) => {
+    if (enCasque) return;
+    const t = e.target.closest && e.target.closest('.draft-monuments .tuile[data-monument]');
+    survolMonument(t && !t.classList.contains('pris') ? t.dataset.monument : null);
+  });
+
   function majMoi() {
     if (!moi.el) return null;
     const v = moi.dedans ? viser() : null;
@@ -144,6 +171,7 @@ const Curseurs = (() => {
     }
     // La caméra peut bouger sans que la souris bouge : ce qui est visé est recalculé régulièrement.
     if (t - dernierEnvoi > ENVOI) {
+      if (monumentAdv) majMonumentAdverse();
       moi.bouge = false;
       const v = visee !== undefined ? visee : majMoi();
       if (Reseau.enLigne()) envoyer(v);
@@ -195,9 +223,9 @@ const Curseurs = (() => {
       moi.x = e.clientX;
       moi.y = e.clientY;
       moi.dedans = true;
-      const dialogue = sousDialogue();
-      document.documentElement.classList.toggle('curseurs-perso', !dialogue);
-      moi.el.classList.toggle('visible', !dialogue);
+      const systeme = sousDialogue() || enCasque;
+      document.documentElement.classList.toggle('curseurs-perso', !systeme);
+      moi.el.classList.toggle('visible', !systeme);
       // La flèche suit tout de suite ; ce qu'elle vise (plus coûteux) est cherché une fois par image.
       placer(moi, moi.x, moi.y, moi.forme);
       moi.bouge = true;
@@ -224,6 +252,10 @@ const Curseurs = (() => {
       n.style.setProperty('--c', adv.couleur);
     },
     recevoir(msg) { adv.cible = msg.v || null; },
+    // Monument survolé : par nous (casque) ; reçu de l'adversaire ; celui de l'adversaire (null : aucun).
+    monument: survolMonument,
+    recevoirMonument(msg) { monumentAdv = msg.id || null; majMonumentAdverse(); },
+    monumentAdverse: () => (Reseau.enLigne() ? monumentAdv : null),
     // Téléphone : position du doigt qui survole (page), ou null quand il se lève.
     doigt(x, y) {
       if (actif) return;
@@ -234,6 +266,11 @@ const Curseurs = (() => {
     demarrer,
     // Casque : ce que vise le laser, { table: { x, z, cle } } ou { page: { x, y } } (null : rien ; undefined : sortie du casque).
     vr(c) {
+      if (enCasque !== (c !== undefined) && moi.el) {
+        enCasque = c !== undefined;
+        document.documentElement.classList.toggle('curseurs-perso', !enCasque && !sousDialogue());
+        moi.el.classList.toggle('visible', !enCasque && moi.dedans);
+      }
       visee = c === undefined ? undefined
         : !c ? null
           : c.table ? { zone: 'table', ...c.table }

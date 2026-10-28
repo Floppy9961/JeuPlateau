@@ -5,7 +5,9 @@
 //
 // Manettes :
 //   gâchette index        prendre une carte (de près, ou au laser : elle vole jusqu'à la main) ; cliquer sur une interface
-//   gâchette majeur       construire la carte tenue
+//   gâchette majeur       construire la carte tenue ; sur un bâtiment déjà construit, le sortir en grand pour le regarder
+//                         (le prendre à une main pour le promener, à deux mains pour le tourner, l'agrandir ou le réduire ;
+//                         gâchette majeur en le tenant : le ranger, la carte retourne à sa place)
 //   A / B (main droite)   fiche de la carte tenue (s'ouvre et se ferme ; se ferme aussi quand on lâche la carte)
 //   X / Y (main gauche)   bibliothèque (y aller, en revenir)
 //   joystick haut / bas   hauteur du siège ; appui sur le joystick : se recentrer
@@ -140,13 +142,14 @@ const VR = (() => {
   const tmpV = V();
   const tmpQ = new THREE.Quaternion();
   const tmpS = V();
+  const tmpM = new THREE.Matrix4();
 
   // ---------- Entrée et sortie du casque ----------
 
   function demarrer() {
     T = Table3D.vr;
     ({ renderer, scene } = T.contexte());
-    T.brancher({ camera: tete, tete: posTete, avant });
+    T.brancher({ camera: tete, tete: posTete, avant, dessiner: (sc, ca) => Lissage.dessiner(sc, ca) });
     mains = [0, 1].map(creerMain);
     Fondu.creer();
     const b = document.getElementById('btn-vr');
@@ -183,7 +186,7 @@ const VR = (() => {
     }
     // Fovéation fixe : la périphérie de chaque œil, floue dans les lentilles, est dessinée moins finement.
     const couche = s.renderState.baseLayer;
-    if (couche && 'fixedFoveation' in couche) couche.fixedFoveation = 1;
+    if (casque && couche && 'fixedFoveation' in couche) couche.fixedFoveation = 1;
     session = s;
     enSession = true;
     neutre = null;
@@ -197,8 +200,10 @@ const VR = (() => {
     assisVR = null;
     aRecentrer = 0;
     Qualite.debut();
+    Lissage.entrer();
     Allege.entrer();
     Panneaux.ouvrir();
+    VR3D.brancher({ scene, renderer, T, repere: repereYeux, tete: () => posTete, lieu: () => lieu });
     Curseurs.vr(null);
     document.getElementById('btn-vr').textContent = 'Quitter la VR';
   }
@@ -213,16 +218,20 @@ const VR = (() => {
     }
     retours.forEach((r) => poserSansAnimation(r));
     retours.length = 0;
+    Inspection.fermer(null);
     session = null;
     enSession = false;
     camVR = null;
     scene.remove(support);
+    Lissage.sortir();
     Allege.sortir();
+    VR3D.sortir();
     Panneaux.fermer();
     ApercuBiblio.cacher();
     Adversaire.cacher();
     T.survoler(null);
     Curseurs.vr(undefined);
+    if (Reseau.enLigne()) Reseau.envoyer({ t: 'vr', fin: true });
     document.getElementById('btn-vr').textContent = 'Casque VR';
     if (attente.size && !pompe) pompe = rafNatif(vider);
     dispatchEvent(new Event('resize'));
@@ -266,10 +275,13 @@ const VR = (() => {
       m.modele.visible = !m.tenue;
     }
     T.survoler(lieu === 'table' ? survol : null);
+    Inspection.maj(maintenant, dt);
+    VR3D.maj(maintenant, dt);
     majRetours(maintenant);
     ApercuBiblio.maj();
     Adversaire.maj(dt);
     envoyerCurseur();
+    envoyerPose(maintenant);
     Qualite.maj(maintenant);
   }
 
@@ -288,6 +300,14 @@ const VR = (() => {
   function etirerPoses() {
     etirer(camVR);
     camVR.cameras.forEach(etirer);
+    // three.js (r128) donne à la caméra du casque la pose de l'œil gauche : la tête, placée au milieu de la place,
+    // finissait décalée à droite d'une demi-distance entre les yeux (×10). On la remet entre les deux yeux.
+    const [g, d] = camVR.cameras;
+    if (g && d) {
+      const e = camVR.matrix.elements;
+      for (const i of [12, 13, 14]) e[i] = (g.matrix.elements[i] + d.matrix.elements[i]) / 2;
+      camVR.userData.etire = [e[12], e[13], e[14]];
+    }
     for (const m of mains) { etirer(m.rayon); etirer(m.prise); }
   }
 
@@ -311,6 +331,14 @@ const VR = (() => {
   // (bibliothèque, retour à table) s'aligne sur elle et non sur la pose du moment : un joueur qui regarde
   // ailleurs ou se penche à cet instant reste exactement à sa place, sans décalage.
   let neutre = null;
+
+  // La place du joueur (repere), à la hauteur réelle de ses yeux (sa position neutre) : ce qui flotte devant lui
+  // (clavier, interfaces en 3D) reste à bonne hauteur quels que soient le sol du casque et le réglage du siège.
+  function repereYeux() {
+    const r = repere();
+    if (lieu === 'table' && neutre) r.pos.y = neutre.local.clone().applyMatrix4(support.matrixWorld).y;
+    return r;
+  }
   function calibrer() {
     const e = camVR.matrix.elements;
     neutre = { local: V(e[12], e[13], e[14]), lacet: lacetDe(tmpQ.setFromRotationMatrix(camVR.matrix)) };
@@ -358,7 +386,10 @@ const VR = (() => {
     const premier = lieu === null;
     lieu = nouveau;
     assisVR = assis;
-    if (lieu === 'biblio') mains.forEach((m) => { if (m.tenue) retour(m, performance.now()); });
+    if (lieu === 'biblio') {
+      mains.forEach((m) => { if (m.tenue) retour(m, performance.now()); });
+      Inspection.fermer(performance.now());
+    }
     // Au début, le casque met quelques images à trouver la tête : on attend avant de la placer.
     if (premier) aRecentrer = 12;
     else Fondu.enchainer(() => { recentrer(); Panneaux.placer(); });
@@ -460,6 +491,7 @@ const VR = (() => {
     rayon.addEventListener('connected', (e) => { m.source = e.data; });
     rayon.addEventListener('disconnected', () => {
       if (m.tenue) retour(m, performance.now());
+      Inspection.relacher(m, performance.now());
       m.source = null;
     });
     return m;
@@ -476,7 +508,13 @@ const VR = (() => {
     const gp = m.source && m.source.gamepad;
     if (!gp) return null;
     const b = (n) => !!(gp.buttons[n] && gp.buttons[n].pressed);
-    const etat = { index: b(0), majeur: b(1), stick: b(3), bas: b(4), haut: b(5) };
+    // Gâchettes : appuyées dès mi-course (sans attendre le fond), relâchées seulement presque lâchées, pour ne pas
+    // lâcher une carte par un relâchement involontaire.
+    const g = (n, k) => {
+      const v = gp.buttons[n] ? gp.buttons[n].value : 0;
+      return b(n) || v > (m.av[k] ? 0.25 : 0.5);
+    };
+    const etat = { index: g(0, 'index'), majeur: g(1, 'majeur'), stick: b(3), bas: b(4), haut: b(5) };
     const f = {};
     for (const k of Object.keys(etat)) f[k] = etat[k] && !m.av[k];
     m.av = etat;
@@ -496,6 +534,7 @@ const VR = (() => {
       surligner(m, null);
       // Manette perdue (posée, éteinte) : la carte tenue retourne à sa place.
       if (m.tenue) retour(m, maintenant);
+      Inspection.relacher(m, maintenant);
       return null;
     }
     if (b.f.index || b.f.majeur || b.f.bas || b.f.haut) mainActive = m;
@@ -516,6 +555,17 @@ const VR = (() => {
       majTenue(m, b, maintenant, dt);
       return null;
     }
+    // La main qui tient le bâtiment sorti le mène tant que la gâchette reste serrée ; la gâchette majeur range tout
+    // (le modèle disparaît, la carte retourne au-dessus de son bâtiment).
+    if (Inspection.tient(m)) {
+      surligner(m, null);
+      if (b.f.majeur) {
+        Inspection.fermer(maintenant);
+        vibrer(m, 0.4, 30);
+        Sons.jouer('carte');
+      } else if (!b.index) Inspection.relacher(m, maintenant);
+      return null;
+    }
     m.rayon.matrixWorld.decompose(tmpV, tmpQ, tmpS);
     const dir = V(0, 0, -1).applyQuaternion(tmpQ);
     rc.set(tmpV.clone(), dir);
@@ -528,11 +578,18 @@ const VR = (() => {
     if (lieu === 'table' && libre) {
       m.prise.getWorldPosition(tmpS);
       proche = T.proche(tmpS, 0.8, autreTenue(m));
-      const h = T.toucher(rc);
+      // La cible déjà visée reste prise tant que le laser n'en sort pas franchement (le bras tremble).
+      const h = T.toucher(rc, m.dernierSurvol);
       if (h && h.e !== autreTenue(m)) cible = h;
     }
     let pointBiblio = null;
     if (lieu === 'biblio' && libre && !page) pointBiblio = T.biblio.viser(rc);
+
+    // Le bâtiment sorti et sa carte passent avant la table (ils flottent au-dessus).
+    if (lieu === 'table' && libre && !(page && page.distance < 1.5) && Inspection.viser(m, rc, b, maintenant)) {
+      surligner(m, null);
+      return null;
+    }
 
     // De près, la main prend directement ; sinon le plus proche du panneau ou de la carte visée.
     if (proche && !(page && page.distance < 1.5)) {
@@ -565,14 +622,20 @@ const VR = (() => {
       return cible.e;
     }
     m.dernierSurvol = null;
-    // Main tournée vers le centre de la table : un laser discret pour viser le marché.
+    // Rien de visé : le laser reste là, jusqu'au plateau s'il pointe dessus, sinon à longueur fixe (sans point),
+    // pour toujours voir où vise la main.
     if (lieu === 'table' && dir.y < -0.05) {
       const t = (0.02 - rc.ray.origin.y) / dir.y;
       pointTable = rc.ray.origin.clone().addScaledVector(dir, t);
-      if (Math.abs(pointTable.x) < 4.6 && Math.abs(pointTable.z) < 2.3) {
+      if (Math.abs(pointTable.x) < 6.6 && Math.abs(pointTable.z) < 7.6) {
         montrerLaser(m, t);
         m.visee = { table: { x: +pointTable.x.toFixed(2), z: +pointTable.z.toFixed(2), cle: null } };
+        return null;
       }
+    }
+    if (!pointBiblio) {
+      montrerLaser(m, 8);
+      m.point.visible = false;
     }
     return null;
   }
@@ -587,6 +650,14 @@ const VR = (() => {
   // Liseré clair sur l'élément d'interface (ou la touche du clavier) sous le laser.
   function surligner(m, page) {
     const s = m.surbrillance;
+    // Bouton d'une interface en 3D (vr3d.js) : il se soulève lui-même sous le laser.
+    if (page && page.vr3d) {
+      s.visible = false;
+      VR3D.survoler(page.cible);
+      if (m.survolPage !== page.cible) vibrer(m, 0.06, 6);
+      m.survolPage = page.cible;
+      return;
+    }
     const r = page && (page.clavier ? Clavier.rect(page.touche) : Panneaux.rectInteractif(page));
     if (!r) {
       s.visible = false;
@@ -618,11 +689,11 @@ const VR = (() => {
     const [l, p] = info.taille;
     const face = new THREE.MeshBasicMaterial({ map: info.tex || null });
     const dos = new THREE.MeshBasicMaterial({ map: info.dos || null, color: info.dos ? 0xffffff : 0x9c7a3e });
-    // Une carte garde ses coins arrondis et sa tranche ; une tuile (monument, découverte) reste une plaque.
-    const bord = info.carte ? new THREE.MeshBasicMaterial({ map: T.matBordCarte().map }) : new THREE.MeshBasicMaterial({ color: 0xe8dcc2 });
-    const geo = info.carte ? T.geometrieCarte(l, p, { face: 4, dos: 5, bord: 0, versZ: true }) : new THREE.BoxGeometry(l, p, 0.014);
+    // Carte ou tuile (monument, découverte) : coins arrondis et tranche, comme sur la table.
+    const bord = info.carte ? new THREE.MeshBasicMaterial({ map: T.matBordCarte().map }) : new THREE.MeshBasicMaterial({ color: 0x9c7a3e });
+    const geo = T.geometrieCarte(l, p, { face: 4, dos: 5, bord: 0, versZ: true, r: info.carte ? undefined : T.TUILE.r });
     const copie = new THREE.Mesh(geo, [bord, bord, bord, bord, face, dos]);
-    copie.renderOrder = 5;
+    tenuDessus(copie);
     scene.add(copie);
     T.imageNette(info).then((cv) => {
       if (!cv || !copie.parent) return;
@@ -630,6 +701,18 @@ const VR = (() => {
       face.needsUpdate = true;
     });
     return copie;
+  }
+
+  // Ce que le joueur tient (carte, bâtiment sorti) passe devant les étiquettes de la table (prix, apports, chiffres
+  // des bandeaux), dessinées sans test de profondeur pour rester lisibles par-dessus le plateau : il est dessiné
+  // après elles (avec les objets transparents, à opacité pleine), en gardant son test de profondeur.
+  const ORDRE_TENU = 25;
+  function tenuDessus(o) {
+    o.traverse((x) => {
+      if (!x.isMesh) return;
+      x.renderOrder = ORDRE_TENU;
+      for (const m of Array.isArray(x.material) ? x.material : [x.material]) m.transparent = true;
+    });
   }
 
   function detruireCopie(copie) {
@@ -789,9 +872,11 @@ const VR = (() => {
     let meilleur = null;
     let dMin = Infinity;
     for (const z of zonesAimant()) {
+      // Zone large (16 cm, 22 cm pour garder l'aimant déjà pris), sans limite de hauteur : au-dessus, ça aimante.
+      // Entre deux monuments voisins, le plus proche l'emporte.
       const d = Math.hypot(p.x - z.centre.x, p.z - z.centre.z);
-      const seuil = t.aimant && t.aimant.id === z.id ? 1.5 : 1.0;
-      if (d < seuil && p.y < 3 && d < dMin) { dMin = d; meilleur = z; }
+      const seuil = t.aimant && t.aimant.id === z.id ? 2.2 : 1.6;
+      if (d < seuil && d < dMin) { dMin = d; meilleur = z; }
     }
     if (meilleur && (!t.aimant || t.aimant.id !== meilleur.id)) {
       vibrer(m, 0.35, 25);
@@ -811,6 +896,10 @@ const VR = (() => {
 
   function construire(m, maintenant) {
     const t = m.tenue;
+    if (t.info.batiment) {
+      Inspection.ouvrir(m, maintenant);
+      return;
+    }
     if (!t.actionnable) {
       refuser(m, maintenant, !t.info.marche ? 'Lecture seule' : !jeu.peutJouer() ? "Ce n'est pas ton tour" : "Cette carte n'est pas libre");
       return;
@@ -866,6 +955,10 @@ const VR = (() => {
     m.halo.visible = false;
     m.bulle.sprite.visible = false;
     if (t.actionnable) jeu.marquer(null);
+    renvoyer(t, maintenant);
+  }
+
+  function renvoyer(t, maintenant) {
     const depart = pose();
     depart.pos.copy(t.copie.position);
     depart.quat.copy(t.copie.quaternion);
@@ -915,6 +1008,231 @@ const VR = (() => {
     poserSansAnimation(t);
   }
 
+  // ---------- Bâtiment sorti de la cité (gâchette majeur sur un bâtiment tenu) ----------
+  // La carte se couche à plat là où elle est, et le modèle du bâtiment surgit au-dessus, en grand, sur son socle,
+  // en tournant lentement. Une main le prend (gâchette index) et le promène ; les deux mains ensemble le tournent et
+  // l'agrandissent ou le réduisent en s'écartant ou en se rapprochant. Lâché, il retourne flotter au-dessus de la
+  // carte (à la taille choisie) ; reprendre la carte le fait disparaître, et elle revient dans la main.
+  const Inspection = (() => {
+    const RAYON = 1.8;          // rayon du modèle sorti : 18 cm
+    const HAUTEUR = 0.35;       // le socle flotte 3,5 cm au-dessus de la carte
+    const APPARITION = 420;
+    const RETOUR = 450;
+    let s = null;
+    const pA = V();
+    const pB = V();
+    const centre = V();
+    const qTmp = new THREE.Quaternion();
+    const cible = pose();
+
+    const repereMain = (m) => (m.prise.visible ? m.prise : m.rayon);
+    const posMain = (m, sortie) => repereMain(m).getWorldPosition(sortie);
+
+    function ouvrir(m, maintenant) {
+      const t = m.tenue;
+      m.tenue = null;
+      fermerFiche(m);
+      m.halo.visible = false;
+      m.bulle.sprite.visible = false;
+      fermer(maintenant);
+      t.copie.material[4].color.setRGB(1, 1, 1);
+      const modele = Modeles.objet(t.info.carte);
+      Modeles.fusionner(modele);
+      modele.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = o.receiveShadow = false;
+        // Matériaux à lui : ils passent en transparent (voir tenuDessus) sans toucher ceux des bâtiments de la table.
+        o.material = Array.isArray(o.material) ? o.material.map((x) => x.clone()) : o.material.clone();
+      });
+      tenuDessus(modele);
+      const hauteur = new THREE.Box3().setFromObject(modele).max.y;
+      const pivot = new THREE.Group();
+      pivot.add(modele);
+      scene.add(pivot);
+      // Carte à plat, face vers le haut, son haut à l'opposé des yeux : lisible d'où l'on est. Le bâtiment, lui,
+      // se présente de face.
+      tmpV.copy(posTete).sub(t.copie.position);
+      const angle = Math.atan2(tmpV.x, tmpV.z);
+      const depart = pose();
+      depart.pos.copy(t.copie.position);
+      depart.quat.copy(t.copie.quaternion);
+      depart.echelle = t.copie.scale.x;
+      const plat = pose();
+      plat.pos.copy(depart.pos);
+      plat.quat.setFromAxisAngle(HAUT, angle).multiply(qPlat);
+      plat.echelle = depart.echelle;
+      const k = RAYON / Modeles.RAYON_MAX;
+      s = {
+        e: t.e, info: t.info, copie: t.copie, pivot, hauteur, depart, plat, t0: maintenant,
+        angle, echelle: k, min: k * 0.25, max: k * 4, prises: [], deux: null, retour: null, visees: new Map(),
+      };
+      flottant(cible, maintenant);
+      appliquerPose(pivot, cible);
+      vibrer(m, 0.5, 40);
+      Sons.jouer('carte');
+    }
+
+    // Au-dessus de la carte, en tournant lentement ; il surgit en grandissant (avec un léger dépassement).
+    function flottant(sortie, maintenant) {
+      const a = clamp((maintenant - s.t0) / APPARITION, 0, 1);
+      const surgit = 1 + 2.70158 * (a - 1) ** 3 + 1.70158 * (a - 1) ** 2;
+      sortie.pos.copy(s.plat.pos);
+      sortie.pos.y += HAUTEUR + Math.sin(maintenant / 700) * 0.04;
+      sortie.quat.setFromAxisAngle(HAUT, s.angle);
+      sortie.echelle = Math.max(0.001, s.echelle * surgit);
+      return sortie;
+    }
+
+    function maj(maintenant, dt) {
+      if (!s) return;
+      if (T.entite(s.e.cle) !== s.e || s.e.sortie) { fermer(maintenant); return; }
+      const kc = douce(clamp((maintenant - s.t0) / 260, 0, 1));
+      s.copie.position.lerpVectors(s.depart.pos, s.plat.pos, kc);
+      s.copie.quaternion.copy(s.depart.quat).slerp(s.plat.quat, kc);
+      const p = s.pivot;
+      if (s.deux) {
+        // Deux mains : l'écart entre elles donne la taille, leur axe la rotation, leur milieu la position.
+        const d = s.deux;
+        posMain(d.a, pA);
+        posMain(d.b, pB);
+        const ecart = pB.clone().sub(pA);
+        const l = Math.max(0.05, ecart.length());
+        qTmp.setFromUnitVectors(d.v0, ecart.divideScalar(l));
+        const ech = clamp(d.s0 * (l / d.d0), s.min, s.max);
+        p.quaternion.copy(qTmp).multiply(d.q0);
+        p.scale.setScalar(ech);
+        p.position.copy(d.decalage).applyQuaternion(qTmp).multiplyScalar(ech / d.s0).add(pA.add(pB).multiplyScalar(0.5));
+      } else if (s.prises.length) {
+        // Une main : le modèle lui est attaché tel qu'elle l'a pris.
+        const pr = s.prises[0];
+        tmpM.multiplyMatrices(repereMain(pr.m).matrixWorld, pr.decalage);
+        tmpM.decompose(p.position, p.quaternion, p.scale);
+      } else {
+        s.angle += dt * 0.0006;
+        flottant(cible, maintenant);
+        if (s.retour) {
+          const k = douce(clamp((maintenant - s.retour.t0) / RETOUR, 0, 1));
+          const r = s.retour.depart;
+          p.position.lerpVectors(r.pos, cible.pos, k);
+          p.quaternion.copy(r.quat).slerp(cible.quat, k);
+          p.scale.setScalar(r.echelle + (cible.echelle - r.echelle) * k);
+          if (k >= 1) s.retour = null;
+        } else appliquerPose(p, cible);
+      }
+    }
+
+    // Repart de la pose actuelle du modèle à chaque main qui le prend ou le lâche : rien ne saute.
+    function recaler() {
+      const p = s.pivot;
+      p.updateMatrix();
+      s.deux = null;
+      if (s.prises.length === 1) {
+        const pr = s.prises[0];
+        pr.decalage = new THREE.Matrix4().copy(repereMain(pr.m).matrixWorld).invert().multiply(p.matrix);
+      } else if (s.prises.length >= 2) {
+        const [a, b] = s.prises.slice(-2).map((x) => x.m);
+        posMain(a, pA);
+        posMain(b, pB);
+        const v0 = pB.clone().sub(pA);
+        const d0 = Math.max(0.05, v0.length());
+        s.deux = {
+          a, b, d0, v0: v0.divideScalar(d0), q0: p.quaternion.clone(), s0: p.scale.x,
+          decalage: p.position.clone().sub(pA.clone().add(pB).multiplyScalar(0.5)),
+        };
+      }
+    }
+
+    function saisir(m) {
+      s.retour = null;
+      s.prises = s.prises.filter((x) => x.m !== m);
+      s.prises.push({ m, decalage: null });
+      recaler();
+      vibrer(m, 0.4, 25);
+    }
+
+    const tient = (m) => !!s && s.prises.some((x) => x.m === m);
+
+    function relacher(m, maintenant) {
+      if (!tient(m)) return;
+      s.prises = s.prises.filter((x) => x.m !== m);
+      if (s.prises.length) { recaler(); return; }
+      s.deux = null;
+      const p = s.pivot;
+      s.echelle = p.scale.x;
+      s.angle = lacetDe(p.quaternion);
+      s.retour = { depart: { pos: p.position.clone(), quat: p.quaternion.clone(), echelle: p.scale.x }, t0: maintenant };
+      vibrer(m, 0.2, 15);
+    }
+
+    // De près (la main dans le modèle ou sur la carte) ou au laser. Gâchette index : prendre le modèle, ou la carte.
+    function viser(m, ray, b, maintenant) {
+      if (!s) return false;
+      posMain(m, pA);
+      s.pivot.updateMatrixWorld(true);
+      centre.set(0, s.hauteur / 2, 0);
+      s.pivot.localToWorld(centre);
+      const dModele = pA.distanceTo(centre) - Math.max(0.6, Modeles.RAYON_MAX * s.pivot.scale.x);
+      const dCarte = pA.distanceTo(s.copie.position) - 0.9;
+      let quoi = null;
+      if (dModele < 0 || dCarte < 0) quoi = dModele < dCarte ? 'modele' : 'carte';
+      else {
+        const h = ray.intersectObjects([s.copie, s.pivot], true)[0];
+        if (h) {
+          quoi = h.object === s.copie ? 'carte' : 'modele';
+          montrerLaser(m, h.distance);
+        }
+      }
+      if (!quoi) { s.visees.delete(m); return false; }
+      if (s.visees.get(m) !== quoi) vibrer(m, 0.08, 8);
+      s.visees.set(m, quoi);
+      if (b.f.index) {
+        if (quoi === 'modele') saisir(m);
+        else reprendre(m, maintenant);
+      }
+      return true;
+    }
+
+    function retirerModele() {
+      scene.remove(s.pivot);
+      s.pivot.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry.dispose();
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach((x) => x.dispose());
+      });
+    }
+
+    // La carte revient dans la main, comme prise sur la table ; le modèle disparaît.
+    function reprendre(m, maintenant) {
+      const { e, info, copie } = s;
+      retirerModele();
+      s = null;
+      const depart = pose();
+      depart.pos.copy(copie.position);
+      depart.quat.copy(copie.quaternion);
+      depart.echelle = copie.scale.x;
+      m.tenue = {
+        e, info, copie, actionnable: false, depart, t0: maintenant, duree: 230,
+        aimant: null, dernierAimant: null, mix: 0, refus: 0, fiche: false,
+      };
+      vibrer(m, 0.4, 30);
+      Sons.jouer('carte');
+    }
+
+    // Le modèle disparaît et la carte retourne au-dessus de son bâtiment (maintenant null : tout disparaît d'un coup).
+    function fermer(maintenant) {
+      if (!s) return;
+      retirerModele();
+      if (maintenant === null) detruireCopie(s.copie);
+      else renvoyer(s, maintenant);
+      s = null;
+    }
+
+    // Le bâtiment sorti et sa carte, pour l'adversaire (envoyerPose) : null s'il n'y en a pas.
+    const sorti = () => s && { cle: s.e.cle, pivot: s.pivot, copie: s.copie };
+
+    return { ouvrir, maj, viser, tient, relacher, fermer, sorti };
+  })();
+
   // ---------- Halo d'aimant et bulle de texte ----------
 
   function creerHalo() {
@@ -934,7 +1252,7 @@ const VR = (() => {
     cv.height = 128;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, transparent: true }));
     sprite.scale.set(4, 0.5, 1);
-    sprite.renderOrder = 20;
+    sprite.renderOrder = 26;   // au-dessus de la carte tenue (voir tenuDessus)
     sprite.visible = false;
     return { sprite, cv, fin: 0 };
   }
@@ -1411,7 +1729,8 @@ const VR = (() => {
       placer() { liste.forEach(placer1); },
       maj(maintenant) {
         for (const p of liste) {
-          const racines = p.table && lieu !== 'table' ? [] : p.racines();
+          // Ce que vr3d.js montre en 3D (livre des noms, choix des monuments) n'est plus copié sur l'écran.
+          const racines = p.table && lieu !== 'table' ? [] : p.racines().filter((el) => !VR3D.remplace(el));
           const sig = racines.map((el) => el.id || el.tagName).join(',');
           if (sig !== p.sig) { p.sig = sig; p.sale = true; }
           p.courantes = racines;
@@ -1442,6 +1761,8 @@ const VR = (() => {
           if (p.traverse && !dedans) continue;
           meilleur = { p, distance: h.distance, page: { x, y }, el: dedans ? el : null };
         }
+        const h3 = VR3D.toucher(r);
+        if (h3 && (!meilleur || h3.distance < meilleur.distance)) meilleur = h3;
         const hc = Clavier.toucher(r);
         if (hc && (!meilleur || hc.distance < meilleur.distance)) meilleur = hc;
         return meilleur;
@@ -1464,6 +1785,7 @@ const VR = (() => {
       // Le clic du laser rejoué sur la page : appui, relâché, clic (et le champ visé prend la main pour le clavier).
       cliquer(hit) {
         if (hit.clavier) { Clavier.appuyer(hit.touche); return; }
+        if (hit.vr3d) { VR3D.cliquer(hit.cible); return; }
         const el = hit.el;
         if (!el) return;
         const { x, y } = hit.page;
@@ -1568,7 +1890,7 @@ const VR = (() => {
 
     const champActif = () => {
       const a = document.activeElement;
-      return a && a.matches('input:not([type]), input[type="text"], input[type="search"], textarea') && !a.disabled
+      return a && a.matches('input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea') && !a.disabled
         && a.getClientRects().length > 0 ? a : null;
     };
 
@@ -1597,9 +1919,11 @@ const VR = (() => {
         if (!champ) { if (mesh && mesh.parent) scene.remove(mesh); return; }
         if (!mesh) creer();
         if (!mesh.parent) scene.add(mesh);
-        // Sous l'écran, plus près (45 cm de large, à portée de laser sans cacher le livre), incliné vers les yeux.
-        const rep = repere();
-        mesh.position.copy(rep.pos).addScaledVector(V(0, 0, -1).applyQuaternion(rep.quat), 4.6).addScaledVector(HAUT, -3.0);
+        // Devant soi, sous le regard (45 cm de large, à portée de laser), incliné vers les yeux. Près du bord de la
+        // table, au-dessus de sa cité : jamais plus bas que 19 cm au-dessus du plateau (rien ne le traverse).
+        const rep = repereYeux();
+        mesh.position.copy(rep.pos).addScaledVector(V(0, 0, -1).applyQuaternion(rep.quat), 3.4).addScaledVector(HAUT, -2.2);
+        mesh.position.y = Math.max(mesh.position.y, 1.9);
         mesh.lookAt(rep.pos);
       },
       toucher(r) {
@@ -1638,8 +1962,27 @@ const VR = (() => {
 
   const Adversaire = (() => {
     let point = null;
+    let loupe = null;
     const pos = V();
     let vu = false;
+
+    // Loupe qui flotte au-dessus de la carte que l'adversaire regarde (sa fiche est ouverte chez lui) :
+    // un cerclage à sa couleur, un verre clair et un manche, tournés vers nous.
+    function creerLoupe() {
+      const g = new THREE.Group();
+      const cercle = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 10, 36), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      const verre = new THREE.Mesh(new THREE.CircleGeometry(0.32, 32),
+        new THREE.MeshBasicMaterial({ color: 0xc4e2f0, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
+      const manche = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.5, 12), new THREE.MeshBasicMaterial({ color: 0x1b120a }));
+      manche.position.set(0.42, -0.42, 0);
+      manche.rotation.z = Math.PI / 4;
+      g.add(cercle, verre, manche);
+      g.traverse((o) => { if (o.isMesh) o.renderOrder = 15; });
+      g.userData.cercle = cercle;
+      scene.add(g);
+      return g;
+    }
+
     return {
       maj(dt) {
         const a = Reseau.enLigne() ? Curseurs.adversaire() : null;
@@ -1647,7 +1990,7 @@ const VR = (() => {
         let cible = null;
         if (p && p.table && lieu === 'table') cible = V(p.table.x, 0.08, p.table.z);
         else if (p && p.page) cible = Panneaux.versMonde(p.page.x, p.page.y);
-        if (!cible) { if (point) point.visible = false; vu = false; return; }
+        if (!cible) { if (point) point.visible = false; if (loupe) loupe.visible = false; vu = false; return; }
         if (!point) {
           point = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
           const anneau = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.22, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
@@ -1655,15 +1998,26 @@ const VR = (() => {
           point.add(anneau);
           point.renderOrder = 15;
           scene.add(point);
+          loupe = creerLoupe();
         }
         point.material.color.set(a.couleur);
         point.children[0].material.color.set(a.couleur);
+        loupe.userData.cercle.material.color.set(a.couleur);
         if (!vu) pos.copy(cible);
         pos.lerp(cible, 1 - Math.exp(-dt / 60));
         point.position.copy(pos);
         point.visible = vu = true;
+        // Sur une carte qui a une fiche : la loupe au-dessus, qui monte et descend doucement.
+        loupe.visible = !!(p.table && p.cle);
+        if (loupe.visible) {
+          loupe.position.copy(pos);
+          loupe.position.y += 0.75 + Math.sin(performance.now() / 300) * 0.05;
+          tmpV.copy(posTete);
+          tmpV.y = loupe.position.y;
+          loupe.lookAt(tmpV);
+        }
       },
-      cacher() { if (point) point.visible = false; vu = false; },
+      cacher() { if (point) point.visible = false; if (loupe) loupe.visible = false; vu = false; },
     };
   })();
 
@@ -1677,6 +2031,54 @@ const VR = (() => {
     Curseurs.vr(c);
   }
 
+  // ---------- Ce que l'adversaire voit de nous (avatar.js) ----------
+  // Une quinzaine de fois par seconde : la tête, chaque manette (et son laser), les cartes hors de la table (tenues,
+  // ou qui y retournent en glissant) et le bâtiment sorti. En positions de la scène : les mêmes des deux côtés
+  // de la table, chacun n'étant assis que d'un côté différent.
+
+  const ENVOI_POSE = 66;
+  let dernierePose = 0;
+  const arrondi = (v) => Math.round(v * 1000) / 1000;
+  // Position, orientation et taille d'une matrice du monde : [x, y, z, qx, qy, qz, qw, taille].
+  function poseDe(matrice) {
+    matrice.decompose(tmpV, tmpQ, tmpS);
+    return [...tmpV.toArray(), ...tmpQ.toArray(), tmpS.x].map(arrondi);
+  }
+  const bout = V();
+
+  function envoyerPose(maintenant) {
+    if (!Reseau.enLigne() || maintenant - dernierePose < ENVOI_POSE) return;
+    dernierePose = maintenant;
+    tmpM.multiplyMatrices(support.matrixWorld, camVR.matrix);
+    const tetePose = poseDe(tmpM).slice(0, 7);
+    const mainsPose = mains.map((m) => {
+      const o = m.prise.visible ? m.prise : m.rayon;
+      if (!m.source || !o.visible) return null;
+      const main = { p: poseDe(o.matrixWorld).slice(0, 7) };
+      // La main est cachée tant qu'elle tient une carte (voir image).
+      if (m.tenue) main.cache = 1;
+      if (m.laser.visible) {
+        m.rayon.getWorldPosition(tmpS);
+        bout.set(0, 0, -m.laser.scale.z);
+        m.rayon.localToWorld(bout);
+        main.laser = [...tmpS.toArray(), ...bout.toArray()].map(arrondi);
+      }
+      return main;
+    });
+    const cartes = [];
+    const carte = (e, copie) => { copie.updateMatrixWorld(); cartes.push({ cle: e.cle, p: poseDe(copie.matrixWorld) }); };
+    mains.forEach((m) => { if (m.tenue) carte(m.tenue.e, m.tenue.copie); });
+    retours.forEach((r) => carte(r.e, r.copie));
+    const sorti = Inspection.sorti();
+    let modele = null;
+    if (sorti) {
+      carte({ cle: sorti.cle }, sorti.copie);
+      sorti.pivot.updateMatrixWorld();
+      modele = { cle: sorti.cle, p: poseDe(sorti.pivot.matrixWorld) };
+    }
+    Reseau.envoyer({ t: 'vr', lieu, tete: tetePose, mains: mainsPose, cartes, modele });
+  }
+
   // ---------- Profil du casque : une scène bien moins chère à dessiner ----------
   // Pendant la session (tout est défait à la sortie, la page n'en voit rien) :
   // - matériaux physiques remplacés par des matériaux simples (Lambert, Phong pour ce qui est à facettes),
@@ -1684,6 +2086,7 @@ const VR = (() => {
   // - cartes et tuiles : seules leurs faces dessus et dessous sont dessinées, pas leurs quatre tranches ;
   // - plateau, trésors et monuments fusionnés en quelques blocs (refaits quand ils changent) ;
   // - côté table (table3d.js) : pas d'ombres, deux lumières, salle cachée, icônes plates dans les bandeaux.
+  // Seulement dans le navigateur d'un casque autonome : en PCVR, la carte graphique du PC dessine la scène complète.
 
   const Allege = (() => {
     const CALQUE_CACHE = 6;   // calque des pièces remplacées par une fusion : la caméra du casque ne le voit pas
@@ -1943,18 +2346,24 @@ const VR = (() => {
       for (const o of [...maillages.keys()]) if (!o.parent) maillages.delete(o);
     }
 
+    let actif = false;
     return {
       entrer() {
+        actif = casque;
+        if (!actif) { T.modePCVR(true); return; }
         T.modeVR(true);
         image = 0;
         passe();
       },
       // Quelques fois par seconde : nouvelles pièces sur la table, fusions à refaire.
       maj() {
+        if (!actif) return;
         if (++image % 20 === 0) passe();
         synchroniser();
       },
       sortir() {
+        if (!actif) { T.modePCVR(false); return; }
+        actif = false;
         for (const r of [...fusions.keys()]) defaire(r);
         observations.clear();
         for (const [o, e] of maillages) {
@@ -1974,12 +2383,95 @@ const VR = (() => {
   // Demander plus ne change rien, et baisser ne fait rien gagner (c'est l'envoi des ordres de dessin, côté
   // processeur, qui limite, pas le nombre de points) : l'image reste à pleine finesse. On garde la mesure du rythme.
 
+  // ---------- Lissage (PCVR) ----------
+  // Le navigateur plafonne la finesse de l'image du casque : en PCVR, la scène est donc dessinée à part, deux fois
+  // plus grande dans chaque sens (quatre points par pixel), puis réduite dans l'image du casque avec un filtre doux
+  // (16 points pondérés par pixel). Bords, traits fins, reflets et textures lointaines ne scintillent plus.
+  // Si la carte graphique ne suit plus (images manquées), la finesse baisse d'un cran (pour la session seulement).
+  const Lissage = (() => {
+    const NIVEAUX = [2, 1.7, 1.4, 1];
+    let niveau = 0;
+    let actif = false;
+    let rt = null;
+    let blit = null;
+    function preparer() {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { carte: { value: null }, texel: { value: new THREE.Vector2() } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: `uniform sampler2D carte; uniform vec2 texel; varying vec2 vUv;
+          void main() {
+            vec2 d = texel * 0.75;
+            gl_FragColor = 0.25 * (texture2D(carte, vUv - d) + texture2D(carte, vUv + d)
+              + texture2D(carte, vUv + vec2(d.x, -d.y)) + texture2D(carte, vUv + vec2(-d.x, d.y)));
+          }`,
+        depthTest: false, depthWrite: false, toneMapped: false,
+      });
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+      quad.frustumCulled = false;
+      const scene = new THREE.Scene();
+      scene.add(quad);
+      const vue = new THREE.PerspectiveCamera();
+      vue.viewport = new THREE.Vector4();
+      blit = { mat, scene, camera: new THREE.ArrayCamera([vue]), vue };
+    }
+    return {
+      entrer() {
+        actif = !casque && renderer.capabilities.isWebGL2;
+        niveau = 0;
+      },
+      sortir() {
+        if (rt) { rt.dispose(); rt = null; }
+      },
+      niveau: () => (actif ? NIVEAUX[niveau] : 1),
+      // Moyenne mesurée (ms par image) : au-delà d'environ 66 images par seconde manquées, un cran plus bas.
+      adapter(ms) {
+        if (!actif || ms < 15.5 || niveau >= NIVEAUX.length - 1) return;
+        niveau++;
+      },
+      dessiner(scene, camera) {
+        const couche = session && session.renderState.baseLayer;
+        const k = actif ? NIVEAUX[niveau] : 1;
+        if (k === 1 || !couche) { renderer.render(scene, camera); return; }
+        const W = couche.framebufferWidth;
+        const H = couche.framebufferHeight;
+        const lw = Math.round(W * k);
+        const lh = Math.round(H * k);
+        if (!rt || rt.width !== lw || rt.height !== lh) {
+          if (rt) rt.dispose();
+          rt = new THREE.WebGLRenderTarget(lw, lh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, stencilBuffer: false });
+        }
+        if (!blit) preparer();
+        // Les deux yeux, tels que three.js les prépare, dessinés dans la grande image (fenêtres agrandies d'autant).
+        const cam = renderer.xr.getCamera(camera);
+        cam.matrixAutoUpdate = false;   // sa pose vient du casque : rien à recalculer
+        const fenetres = cam.cameras.map((c) => c.viewport.clone());
+        cam.cameras.forEach((c) => c.viewport.multiplyScalar(k));
+        renderer.xr.enabled = false;
+        try {
+          renderer.setRenderTarget(rt);
+          renderer.render(scene, cam);
+          cam.cameras.forEach((c, i) => c.viewport.copy(fenetres[i]));
+          // Réduction dans l'image du casque (les deux yeux d'un coup : même disposition, à l'échelle).
+          renderer.setRenderTarget(null);
+          blit.vue.viewport.set(0, 0, W, H);
+          blit.mat.uniforms.carte.value = rt.texture;
+          blit.mat.uniforms.texel.value.set(1 / lw, 1 / lh);
+          renderer.render(blit.scene, blit.camera);
+        } finally {
+          renderer.xr.enabled = true;
+        }
+      },
+    };
+  })();
+
   const Qualite = (() => {
     const q = { debut: 0, somme: 0, n: 0, avant: 0, derniere: null };
     // Une ancienne version baissait la finesse et retenait ce choix : on l'oublie.
     try { localStorage.removeItem('vr-finesse'); } catch { /* stockage indisponible */ }
     return {
-      echelle: () => 1,
+      // Casque autonome : image un quart plus fine que celle qu'il propose. En PCVR, le navigateur plafonne ce réglage :
+      // le lissage s'y fait à part (voir Lissage).
+      echelle: () => (casque ? 1.25 : 1),
       debut() { Object.assign(q, { debut: performance.now() + 4000, somme: 0, n: 0, avant: 0 }); },
       // Dernière moyenne mesurée (ms par image), pour le diagnostic.
       mesure: () => q.derniere,
@@ -1991,6 +2483,7 @@ const VR = (() => {
         if (++q.n < 120) return;
         q.derniere = q.somme / q.n;
         q.somme = q.n = 0;
+        Lissage.adapter(q.derniere);
       },
     };
   })();
@@ -2008,7 +2501,7 @@ const VR = (() => {
       const info = renderer.info.render;
       return {
         msParImage: Qualite.mesure(), msScript: +coutScript.toFixed(2), appels: info.calls, triangles: info.triangles,
-        echelle: Qualite.echelle(), tampon: couche && [couche.framebufferWidth, couche.framebufferHeight],
+        echelle: Qualite.echelle(), lissage: Lissage.niveau(), tampon: couche && [couche.framebufferWidth, couche.framebufferHeight],
         rythme: session && session.frameRate,
       };
     },

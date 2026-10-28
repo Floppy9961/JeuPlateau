@@ -347,12 +347,13 @@
         <p></p>
         <div class="choix-liste">${defs.map((d) => `
           <div class="emplacement">
-            <button class="tuile">
+            <button class="tuile" data-monument="${d.id}">
               ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e) => etapeHTML(e)).join('')}
             </button>
           </div>`).join('')}
         </div>`);
       boite = $('#modale .boite');
+      boite.classList.add('draft-monuments');   // le casque la remplace par sa version en 3D (vr3d.js)
       mancheAffichee = defs;
       boite.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
         if (!b.classList.contains('pris')) agir('choisirMonument', +b.dataset.i);
@@ -538,6 +539,7 @@
       <h2>${titre}</h2><p>${sous}</p>
       <table class="scores"><tr><th></th><th>${s.joueurs[0].nom}</th><th>${s.joueurs[1].nom}</th></tr>${lignes}</table>
       <div class="boutons"><button data-rejouer>Rejouer</button></div>`);
+    $('.boite', m).classList.add('fenetre-3d');   // le casque la montre en 3D (vr3d.js)
     const b = $('[data-rejouer]', m);
     // En ligne, l'hôte relance une partie contre le même adversaire.
     if (Reseau.enLigne() && Reseau.moi() !== 0) {
@@ -680,6 +682,8 @@
       if (surLivre) surLivre(msg);
     }
     if (msg.t === 'curseur') Curseurs.recevoir(msg);
+    if (msg.t === 'vr') Avatar.recevoir(msg);
+    if (msg.t === 'monument') Curseurs.recevoirMonument(msg);
     if (msg.t === 'selection') Table3D.marquer(msg.uid, couleurJoueur(couleursPartie[1 - Reseau.moi()])?.vive);
     if (msg.t === 'action' && ACTIONS_RESEAU.includes(msg.nom)) {
       if (enIntro) return recues.push(msg);
@@ -701,6 +705,7 @@
     if (!Reseau.enLigne()) return;
     $('#bandeau-reseau').hidden = true;
     Curseurs.adverse(null);
+    Avatar.recevoir(null);
     if (livreQuitte) return livreQuitte();
     const s = Jeu.etat();
     deconnexion = s ? s.joueurs[1 - Reseau.moi()].nom : 'Ton adversaire';
@@ -958,6 +963,7 @@
             <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
             <button class="tuile" data-mode="rejoindre"><b>Rejoindre une partie</b><span>Saisis le code que ton adversaire t'a envoyé.</span></button>
           </div>`);
+        $('.boite', m).classList.add('fenetre-3d');   // le casque la montre en 3D (vr3d.js)
         // Le code est tiré et son enregistrement commence dès maintenant, avant même le choix du joueur.
         Reseau.preparer();
         m.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
@@ -999,6 +1005,7 @@
               ${creer ? '' : '<button type="submit">Rejoindre</button>'}
             </div>
           </form>`);
+        $('.boite', m).classList.add('fenetre-3d');
         const form = $('form', m);
         const etat = $('.en-ligne-etat', m);
         let actif = true;   // le formulaire est encore à l'écran

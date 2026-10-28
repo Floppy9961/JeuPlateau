@@ -516,6 +516,13 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
 /* Monument déjà pris : grisé, avec le nom de qui l'a au-dessus, à sa couleur. */
 .tuile.pris { filter: grayscale(1); opacity: .35; transition: filter .3s, opacity .3s; }
 .tuile.pris:hover { transform: none; }
+/* Monument que survole l'adversaire (curseurs.js) : liseré et lueur à sa couleur. */
+.tuile.vise-adverse {
+  outline: 3px solid var(--c-adverse, #e9dcc0); outline-offset: 3px;
+  box-shadow: 0 0 18px var(--c-adverse, #e9dcc0);
+  animation: vise-adverse 1.2s ease-in-out infinite alternate;
+}
+@keyframes vise-adverse { from { outline-offset: 2px; } to { outline-offset: 6px; } }
 .proprio {
   position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%);
   animation: proprio .3s cubic-bezier(.3, 1.5, .5, 1);
