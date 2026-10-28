@@ -1768,7 +1768,8 @@ const Table3D = (() => {
       const l = c.p0 < 0 ? c.l : c.l * clamp((p - c.p0) / 0.04, 0, 1);
       const bas = c.haut - l;
       const long = Math.min(c.haut, sommet - 0.008) - bas;
-      const visible = l > 0 && long > 0.004;
+      // Dans le casque, pas de coulures : une vingtaine de petites pièces qui coûtent chacune deux appels de dessin.
+      const visible = l > 0 && long > 0.004 && !profilVR;
       c.tige.visible = c.goutte.visible = visible;
       if (!visible) return;
       c.tige.position.y = bas + long / 2;
@@ -1882,6 +1883,8 @@ const Table3D = (() => {
     g.add(lumiere);
     flammes.push({ flamme, lumiere, base, ph: Math.random() * 10 });
     bougies.push({ fut, gouttes, flaque, meche, flamme, lumiere });
+    // Ce qui fond et vacille n'entre pas dans les blocs fusionnés du casque (voir statiques).
+    [fut, flaque, meche, flamme, ...gouttes.flatMap((c) => [c.tige, c.goutte])].forEach((o) => { o.userData.vivant = true; });
     majBougie(bougies[bougies.length - 1], 0);
     return g;
   }
@@ -1994,6 +1997,7 @@ const Table3D = (() => {
     const g = new THREE.Group();
     const pivot = new THREE.Group();   // centre du sablier : c'est lui qui se lève et se retourne
     pivot.position.y = 0.5;
+    pivot.userData.vivant = true;
     g.add(pivot);
     const corps = new THREE.Group();
     corps.position.y = -0.5;
@@ -2511,7 +2515,9 @@ const Table3D = (() => {
     const yTable = -0.4;
 
     // Grande table de chêne dans une salle de château, et tapis sous le plateau
+    const debutTable = scene.children.length;
     construireTable(yTable);
+    tableDecor = scene.children.slice(debutTable);
     // Tout ce qui est ajouté à partir d'ici, sauf la nappe, est du décor : le mode léger le cache.
     const debutDecor = scene.children.length;
     construireSalle();
@@ -3186,6 +3192,7 @@ const Table3D = (() => {
       const f = new THREE.Group();
       f.add(flammeSimple(5, 2.5));
       f.position.set(0, 1.35, 1.3);
+      f.userData.vivant = true;
       torche.add(f);
       const lum = new THREE.PointLight(0xff9440, 0.8, 30, 1.5);
       lum.position.set(0, 2.2, 2.2);
@@ -3646,6 +3653,8 @@ const Table3D = (() => {
       const z0 = 1.5 + alea() * 1.4;
       const [w, h] = coeur ? [0.9 + alea() * 0.5, 1.8 + alea() * 1.4] : [1.4 + alea() * 0.9, 3 + alea() * 2.8 - Math.abs(x0) * 0.3];
       sp.position.set(x0, y0, z0);
+      // Dans le casque, une langue sur deux suffit (chaque sprite est un appel de dessin, et deux fois : un par œil).
+      if (i % 2) sp.userData.horsVR = true;
       ch.add(sp);
       langues.push({ sp, x0, w, h, ph: alea() * 10, v: 5 + alea() * 5 });
     }
@@ -3669,6 +3678,7 @@ const Table3D = (() => {
     const fumees = [];
     for (let i = 0; i < 6; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: texTache(), color: 0x6a625a, transparent: true, opacity: 0, depthWrite: false }));
+      sp.userData.horsVR = true;   // à peine visible : pas dans le casque
       ch.add(sp);
       fumees.push({ sp, t: i / 6, x: (alea() - 0.5) * 3 });
     }
@@ -3787,6 +3797,7 @@ const Table3D = (() => {
     }));
     m.position.copy(centre);
     m.lookAt(centre.clone().add(normale));
+    m.userData.horsVR = true;   // une seize de toiles, chacune son image : pas dans le casque
     scene.add(m);
   }
 
@@ -6314,6 +6325,7 @@ const Table3D = (() => {
   // Choisi avec le bouton « Décor », ou mis tout seul si la machine rame encore au plus bas de la qualité adaptative
   // (sauf si le joueur a explicitement redemandé le décor complet).
   const leger = { actif: false, choix: null, decor: [], affiche: true, surAuto: null, lentEnBas: 0 };
+  let tableDecor = [];   // la grande table (gardée en mode léger)
   try {
     leger.choix = localStorage.getItem('decor');   // 'leger', 'complet' ou null (pas encore choisi)
     leger.actif = leger.choix === 'leger';
@@ -6601,6 +6613,8 @@ const Table3D = (() => {
   function modeVR(actif) {
     if (actif === profilVR) return;
     profilVR = actif;
+    scene.traverse((o) => { if (o.userData.horsVR) o.visible = !actif; });
+    bougies.forEach((b) => majBougie(b, fonte.p));
     if (actif) {
       camera.layers.enable(CALQUE_PC);
       scene.traverse((o) => { if (o.isLight && o !== ciel && o !== soleil) o.layers.set(CALQUE_PC); });
@@ -6628,12 +6642,13 @@ const Table3D = (() => {
     for (const e of entites.values()) {
       if (e.cle.startsWith('monmod|') && !e.sortie) liste.push({ o: e.obj, sig: () => e.obj.userData.construites });
     }
-    // La salle, d'un seul tenant (sous la scène) : certaines pièces vivent (flammes, sablier, chandelles) ;
-    // vr.js les repère en les regardant bouger et les laisse à part. Les livres de la cheminée, immobiles
-    // jusqu'à ce qu'on en ouvre un, restent à part d'office.
+    // La table et la salle, d'un seul tenant (sous la scène), dès l'entrée dans le casque. Ce qui vit (flammes,
+    // sablier, chandelles qui fondent) est marqué userData.vivant et reste à part ; les livres de la cheminée,
+    // immobiles jusqu'à ce qu'on en ouvre un, aussi.
     if (leger.affiche) {
+      const racines = [...tableDecor, ...leger.decor];
       liste.push({
-        o: leger.decor, racines: leger.decor, parent: scene, sig: () => 1, mobiles: true,
+        o: leger.decor, racines, parent: scene, sig: () => 1, fixe: true,
         exclure: new Set(biblio.livres.map((l) => l.g)),
       });
       // Chaque livre fusionné à part (une vingtaine de pièces chacun), tant que personne n'est à la bibliothèque :

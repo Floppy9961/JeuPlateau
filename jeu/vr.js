@@ -3,11 +3,11 @@
 // grossir le joueur, on multiplie par 10 les positions que donne le casque (tête, yeux, manettes) : la table
 // garde ses unités, et tout ce qui en dépend (étiquettes, brouillard, lumières, ombres) reste celui du PC.
 //
-// Manettes (les deux mains font la même chose) :
+// Manettes :
 //   gâchette index        prendre une carte (de près, ou au laser : elle vole jusqu'à la main) ; cliquer sur une interface
 //   gâchette majeur       construire la carte tenue
-//   A / X                 fiche de la carte tenue (s'ouvre et se ferme)
-//   B / Y                 bibliothèque (y aller, en revenir)
+//   A / B (main droite)   fiche de la carte tenue (s'ouvre et se ferme ; se ferme aussi quand on lâche la carte)
+//   X / Y (main gauche)   bibliothèque (y aller, en revenir)
 //   joystick haut / bas   hauteur du siège ; appui sur le joystick : se recentrer
 // Une carte du marché approchée d'un de ses monuments s'y aimante (relâcher : bâtir l'étape) ; approchée de son
 // trésor, elle s'y aimante aussi (relâcher : vendre). Relâchée ailleurs, elle retourne à sa place en glissant.
@@ -98,7 +98,8 @@ const VR = (() => {
   const SIEGE = { y: 4.6, z: 9.2 };          // tête du joueur assis : 46 cm au-dessus de la table, au bord, côté +z
   const HAUT = V(0, 1, 0);
   // Carte tenue, dans le repère de la poignée : au-dessus du poing, la face vers les yeux, le haut penché en arrière.
-  const TENUE = { pos: V(0, 0.75, -0.55), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.6, 0, 0)), echelle: 1.4 };
+  // Presque deux fois sa taille sur la table (13 × 18 cm) : le texte et les icônes se lisent dans le casque.
+  const TENUE = { pos: V(0, 1.0, -0.6), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.6, 0, 0)), echelle: 1.9 };
   // Une carte posée sur la table a sa face vers le haut (+y) ; la copie tenue en main a sa face vers +z.
   const qPlat = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2);
   const POLICE = 'system-ui, "Segoe UI", sans-serif';
@@ -161,6 +162,9 @@ const VR = (() => {
       jeu.avis(`Le casque n'a pas pu démarrer (${err.message}).`);
       return;
     }
+    // Fovéation fixe : la périphérie de chaque œil, floue dans les lentilles, est dessinée moins finement.
+    const couche = s.renderState.baseLayer;
+    if (couche && 'fixedFoveation' in couche) couche.fixedFoveation = 1;
     session = s;
     enSession = true;
     s.addEventListener('end', sortir);
@@ -451,14 +455,21 @@ const VR = (() => {
     if (b.f.index || b.f.majeur || b.f.bas || b.f.haut) mainActive = m;
     if (Math.abs(b.ay) > 0.3) hausser(-b.ay * (dt / 1000) * 2.5);
     if (b.f.stick) Fondu.enchainer(() => { recentrer(); Panneaux.placer(); });
+    if (b.f.bas || b.f.haut) {
+      if (m.source.handedness === 'left') {
+        // X / Y : la bibliothèque, comme le bouton de la page (utilisable même quand la table est verrouillée).
+        if (Fondu.valeur() < 0.3) basculerBiblio();
+      } else {
+        // A / B : la fiche de la carte tenue, dans cette main de préférence, sinon dans l'autre.
+        const avec = m.tenue ? m : mains.find((x) => x.tenue);
+        if (avec) basculerFiche(avec);
+      }
+    }
     if (m.tenue) {
       surligner(m, null);
       majTenue(m, b, maintenant, dt);
       return null;
     }
-    // Comme le bouton « Bibliothèque » de la page : utilisable même quand la table est verrouillée.
-    if (b.f.haut && Fondu.valeur() < 0.3) basculerBiblio();
-
     m.rayon.matrixWorld.decompose(tmpV, tmpQ, tmpS);
     const dir = V(0, 0, -1).applyQuaternion(tmpQ);
     rc.set(tmpV.clone(), dir);
@@ -677,7 +688,6 @@ const VR = (() => {
     if (t.fiche) placerFiche(m);
     if (m.bulle.sprite.visible) placerBulle(m);
 
-    if (b.f.bas) basculerFiche(m);
     if (b.f.majeur) construire(m, maintenant);
     if (m.tenue && !b.index) lacher(m, maintenant);
   }
@@ -906,7 +916,7 @@ const VR = (() => {
     b.sprite.position.copy(t.copie.position).addScaledVector(HAUT, 0.9 * t.copie.scale.x);
   }
 
-  // ---------- Fiche de la carte tenue (A / X) ----------
+  // ---------- Fiche de la carte tenue (A / B) ----------
 
   function basculerFiche(m) {
     if (m.tenue.fiche) { fermerFiche(m); return; }
@@ -983,11 +993,15 @@ const VR = (() => {
         const cc = Jeu.calculerCout(ji, c.cout, c);
         lignes.push([`Coût : ${cc.possible ? prix(cc) : impossible(cc)}`, cc.possible ? '#2f7a3e' : '#a3322a', true]);
         if (cc.commerce) lignes.push([`dont ${cc.commerce} d'achat à l'adversaire`, '#6b5a45']);
-        if (actionnable) {
-          lignes.push(['Gâchette majeur : construire', COUL.encre]);
-          lignes.push(['Vers un monument : bâtir une étape', COUL.encre]);
-          lignes.push([`Vers ton trésor : vendre (+${Jeu.prixVente(ji)})`, COUL.encre]);
-        } else {
+        lignes.push([`Vente : +${Jeu.prixVente(ji)} pièces`, COUL.encre]);
+        // Ce que coûterait chaque monument pas encore bâti, comme dans la fenêtre de la version PC.
+        s.joueurs[ji].monuments.forEach((mo) => {
+          const etape = mo.def.etapes[mo.construites];
+          if (!etape) return;
+          const cm = Jeu.calculerCout(ji, etape.cout);
+          lignes.push([`${mo.def.nom} : ${cm.possible ? prix(cm) : impossible(cm)}`, cm.possible ? '#2f7a3e' : '#a3322a']);
+        });
+        if (!actionnable) {
           lignes.push([info.accessible ? "Ce n'est pas ton tour" : 'Pas encore libre', '#6b5a45']);
         }
       } else lignes.push(['Lecture seule', '#6b5a45']);
@@ -1000,8 +1014,9 @@ const VR = (() => {
     } else if (info.decouverte) {
       nom = info.decouverte.nom;
       lignes.push(['Découverte', '#2f7a3e', true]);
+      if (info.decouverte.texte) lignes.push([info.decouverte.texte, COUL.encre]);
     }
-    lignes.push(['A / X : fermer la fiche', '#8a7a62']);
+    lignes.push(['A / B : fermer la fiche', '#8a7a62']);
     ctx.fillStyle = COUL.encre;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
@@ -1012,8 +1027,8 @@ const VR = (() => {
     for (const [texte, couleur, gras] of lignes) {
       ctx.font = `${gras ? 'bold ' : ''}36px ${POLICE}`;
       ctx.fillStyle = couleur;
-      for (const l of decouper(ctx, texte, largeur)) { ctx.fillText(l, x, y); y += 46; }
-      y += 14;
+      for (const l of decouper(ctx, texte, largeur)) { ctx.fillText(l, x, y); y += 44; }
+      y += 10;
     }
     f.tex.needsUpdate = true;
   }
@@ -1674,13 +1689,16 @@ const VR = (() => {
       const lots = new Map();
       const caches = [];
       const parcourir = (o) => {
-        if (!o.visible || o.userData.blocVR || (exclure && exclure.has(o))) return;
+        if (!o.visible || o.userData.blocVR || o.userData.vivant || (exclure && exclure.has(o))) return;
         o.children.forEach(parcourir);
         if (!o.isMesh) return;
         const mats = [].concat(o.material);
-        // Matériaux sans éclairage (vitraux, lueurs) : seulement avec les pièces du même matériau, voir plus bas.
-        const partageable = (m) => m.transparent || m.map || !m.emissive;
-        if (mats.some((m) => !m || m.vertexColors || m.alphaMap || !m.color || m.isShaderMaterial)) return;
+        // Transparent ou avec une image : seulement avec les pièces qui ont la même apparence, voir plus bas.
+        const partageable = (m) => m.transparent || m.map;
+        // Couleurs par sommet (modèles des monuments) : acceptées si elles sont en RGB, et seulement pour les pièces opaques.
+        const sommets = o.geometry.attributes.color;
+        if (mats.some((m) => !m || (m.vertexColors && (!sommets || sommets.itemSize !== 3 || partageable(m)))
+          || m.alphaMap || !m.color || m.isShaderMaterial)) return;
         if (mats.some((m) => m.map) && !o.geometry.attributes.uv) return;
         const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
         geo.applyMatrix4(m4.multiplyMatrices(inverse, o.matrixWorld));
@@ -1693,15 +1711,27 @@ const VR = (() => {
           if (!m) continue;
           // Transparent ou avec une image : seulement avec les pièces du même matériau (gardé tel quel).
           const partage = !!partageable(m);
-          const cle = partage ? `p|${m.uuid}` : `${m.side}|${m.emissive.getHex()}|${m.emissiveIntensity}|${facettes}`;
-          if (!lots.has(cle)) lots.set(cle, { m, facettes, partage, positions: [], normales: [], couleurs: [], uvs: [] });
+          // Les pièces à facettes et les pièces lisses vont ensemble : leurs normales (calculées face par face pour
+          // les premières) gardent leur aspect sous un même matériau simple. Moins de lots, moins d'appels de dessin.
+          // Matériaux sans éclairage (lueurs) : entre eux seulement. Partagés : même image, même couleur, même transparence.
+          const cle = partage
+            ? `p|${m.type}|${m.map ? m.map.uuid : ''}|${m.color.getHex()}|${m.opacity}|${m.side}|${m.blending}|${m.depthWrite}|${m.alphaTest}`
+            : !m.emissive ? `b|${m.side}` : `${m.side}|${m.emissive.getHex()}|${m.emissiveIntensity}`;
+          if (!lots.has(cle)) lots.set(cle, { m, partage, positions: [], normales: [], couleurs: [], uvs: [] });
           const lot = lots.get(cle);
           const fin = Math.min(g.start + g.count, n);
           lot.positions.push(geo.attributes.position.array.subarray(g.start * 3, fin * 3));
           lot.normales.push(geo.attributes.normal.array.subarray(g.start * 3, fin * 3));
           if (m.map) lot.uvs.push(geo.attributes.uv.array.subarray(g.start * 2, fin * 2));
           const couleurs = new Float32Array((fin - g.start) * 3);
-          for (let i = 0; i < couleurs.length; i += 3) { couleurs[i] = m.color.r; couleurs[i + 1] = m.color.g; couleurs[i + 2] = m.color.b; }
+          const parSommet = m.vertexColors && geo.attributes.color;
+          for (let i = 0; i < couleurs.length; i += 3) {
+            const s = parSommet ? parSommet.array : null;
+            const j = g.start * 3 + i;
+            couleurs[i] = m.color.r * (s ? s[j] : 1);
+            couleurs[i + 1] = m.color.g * (s ? s[j + 1] : 1);
+            couleurs[i + 2] = m.color.b * (s ? s[j + 2] : 1);
+          }
           lot.couleurs.push(couleurs);
         }
         caches.push(o);
@@ -1728,12 +1758,12 @@ const VR = (() => {
           if (lot.uvs.length) geo.setAttribute('uv', new THREE.BufferAttribute(concat(lot.uvs), 2));
         } else {
           geo.setAttribute('color', new THREE.BufferAttribute(concat(lot.couleurs), 3));
-          mat = lot.facettes
-            ? new THREE.MeshPhongMaterial({ flatShading: true, shininess: 8, specular: 0x0c0c0c, vertexColors: true })
-            : new THREE.MeshLambertMaterial({ vertexColors: true });
+          mat = lot.m.emissive ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshBasicMaterial({ vertexColors: true });
           mat.side = lot.m.side;
-          mat.emissive.copy(lot.m.emissive);
-          mat.emissiveIntensity = lot.m.emissiveIntensity;
+          if (lot.m.emissive) {
+            mat.emissive.copy(lot.m.emissive);
+            mat.emissiveIntensity = lot.m.emissiveIntensity;
+          }
           mat.userData.propre = true;
         }
         const bloc = new THREE.Mesh(geo, mat);
@@ -1786,7 +1816,7 @@ const VR = (() => {
           vues.add(s.o);
           // Pendant l'animation de début de partie, les pièces de la table bougent encore : on attend qu'elles
           // soient posées (la salle, elle, ne bouge pas).
-          if (T.verrou() && !s.mobiles) continue;
+          if (T.verrou() && !s.mobiles && !s.fixe) continue;
           const sig = String(s.sig());
           const f = fusions.get(s.o);
           if (f && f.sig === sig) continue;
@@ -1871,6 +1901,8 @@ const VR = (() => {
     brancherJeu(j) { jeu = j; },
     demarrer,
     actif: () => !!session,
+    // Pour les tests et le diagnostic à distance : le support du joueur et l'état des deux mains.
+    interne: () => ({ support, mains, lieu, Panneaux, Clavier }),
     // Mesures de la session, pour le diagnostic à distance (chrome://inspect) : rythme, coût, finesse.
     diagnostic() {
       const couche = session && session.renderState.baseLayer;
