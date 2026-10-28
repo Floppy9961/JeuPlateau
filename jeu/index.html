@@ -11,7 +11,7 @@
     <h1>Cités rivales</h1>
     <div id="statut"></div>
     <div class="entete-boutons">
-      <button id="btn-debug">Debug</button>
+      <button id="btn-debug" hidden>Debug</button>
       <button id="btn-journal">Journal</button>
       <button id="btn-bibliotheque">Bibliothèque</button>
       <button id="btn-son" aria-pressed="false">Son : oui</button>
@@ -45,7 +45,7 @@
   <aside id="journal"></aside>
   <button id="journal-fleche" type="button" aria-controls="journal"></button>
 
-  <!-- Outils de test : les tours passés ici sont joués automatiquement (construire si possible, sinon vendre). -->
+  <!-- Outils de test (seulement si J1 s'appelle « tic » et J2 « tac ») : les tours passés ici sont joués automatiquement (construire si possible, sinon vendre). -->
   <div id="debug" hidden>
     <h3>Debug</h3>
     <button data-debug="tour">Tour suivant</button>
@@ -61,6 +61,10 @@
       <input id="debug-or" type="number" min="0" value="50" aria-label="Montant d'or">
       <button data-debug="fixerOr">Fixer</button>
     </div>
+    <h3>Victoire du joueur actif</h3>
+    <button data-debug="victoire" data-type="civile">Fin de partie</button>
+    <button data-debug="victoire" data-type="militaire">Suprématie militaire</button>
+    <button data-debug="victoire" data-type="savoir">Suprématie scientifique</button>
   </div>
 
   <div id="modale" hidden></div>
@@ -83,8 +87,8 @@
       <b>à ton adversaire</b> : 2 pièces + 1 par exemplaire qu'il produit avec ses cartes marron et grises. Il encaisse les pièces.</p>
     <p><b>Chaînage :</b> si tu possèdes une carte dont le lien ⛓ nomme la carte voulue, tu la construis gratuitement.</p>
     <p><b>Science :</b> chaque paire de symboles identiques donne une découverte à choisir parmi celles visibles.</p>
-    <p><b>Fin d'Âge :</b> on compare les boucliers gagnés pendant l'Âge ; le pion avance de la différence vers la capitale du plus faible.
-      Franchir les cases 3 et 6 pille l'adversaire (−2 puis −5 pièces). Le joueur mené choisit qui commence l'Âge suivant.</p>
+    <p><b>Militaire :</b> chaque bouclier gagné pousse aussitôt le pion d'une case vers la capitale adverse ; les boucliers se cumulent toute la partie.
+      Franchir les cases 3 et 6 pille l'adversaire (−2 puis −5 pièces) ; atteindre la case 9 gagne la partie. En fin d'Âge, le joueur mené choisit qui commence l'Âge suivant.</p>
     <p><b>Décompte :</b> militaire (2/5/10), 1 PV par 3 pièces, monuments, bâtiments, guildes, découvertes.
       Égalité : le plus de PV bleus l'emporte.</p>
     <form method="dialog"><button>Fermer</button></form>

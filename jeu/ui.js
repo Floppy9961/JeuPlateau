@@ -230,7 +230,7 @@
     hud.innerHTML = `
       <h2>${j.nom}</h2>
       <span class="or" data-or title="Pièces">${piece(j.or)}</span>
-      <span class="bouclier" title="Boucliers de l'Âge">${icone('guerre', "Boucliers de l'Âge", '⚔')} ${j.boucliersAge}</span>
+      <span class="bouclier" title="Boucliers">${icone('guerre', 'Boucliers', '⚔')} ${j.boucliers}</span>
       <span class="pv" title="Points estimés">${pv(Jeu.score(ji).total)}</span>
       <span class="hud-groupe"><span class="label">Production</span>${fixe}${choix}${fixe || choix ? '' : '<span class="vide">aucune</span>'}</span>
       <span class="hud-groupe"><span class="label">Achat</span>${prix}</span>
@@ -478,9 +478,15 @@
     return Jeu.jouer(r, k, 'vendre');
   }
 
-  function debug(action, montant) {
+  function debug(action, montant, type) {
     const s = Jeu.etat();
     selection = null;
+    debugUtilise = true;
+    if (action === 'victoire') {
+      // « Fin de partie » : décompte des points, le gagnant est celui qui en a le plus.
+      if (Jeu.forcerVictoire(type, type === 'civile' ? null : s.courant)) render();
+      return;
+    }
     if (action === 'or' || action === 'fixerOr') {
       const j = s.joueurs[s.courant];
       const vise = action === 'or' ? j.or + montant : Math.floor(Number($('#debug-or').value) || 0);
@@ -492,7 +498,6 @@
       return;
     }
     const age = s.age;
-    debugUtilise = true;
     let n = action === 'tour' ? 1 : action === 'tours5' ? 5 : Infinity;
     let garde = 0;
     while (n > 0 && Jeu.etat().phase !== 'fin' && garde++ < 300) {
@@ -525,6 +530,10 @@
     const noms = await livreDesNoms();
     const s = Jeu.nouvellePartie(noms);
     s.evenements.length = 0;
+    // Le panneau de test n'existe que pour la partie « tic » contre « tac ».
+    const testeurs = noms[0].toLowerCase() === 'tic' && noms[1].toLowerCase() === 'tac';
+    $('#btn-debug').hidden = !testeurs;
+    if (!testeurs) $('#debug').hidden = true;
     renderStatut(s);
     renderJournal(s);
     await Table3D.introPlateau();
@@ -726,7 +735,7 @@
   majBoutonSon();
   $('#btn-son').addEventListener('click', () => { Sons.basculer(); majBoutonSon(); });
   $('#btn-debug').addEventListener('click', () => { $('#debug').hidden = !$('#debug').hidden; });
-  document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n))));
+  document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n), b.dataset.type)));
   $('#debug-or').addEventListener('keydown', (e) => { if (e.key === 'Enter') debug('fixerOr'); });
   $('#btn-journal').addEventListener('click', () => document.body.classList.toggle('journal-ouvert'));
   // Petite flèche au bord du journal : le replie (le plateau prend toute la largeur) ou le rouvre. Retenu d'une visite à l'autre.

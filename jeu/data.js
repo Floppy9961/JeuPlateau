@@ -188,7 +188,7 @@ const DECOUVERTES = [
     { effets: [{ type: 'pvParCarte', couleurs: ['bleu'], n: 1, cible: 'moi' }] }),
   decouverte('d3', 'Monnaie frappée', '+6 pièces. Chaque vente de carte rapporte 1 pièce de plus.',
     { or: 6, effets: [{ type: 'bonusVente', n: 1 }] }),
-  decouverte('d4', 'Bronze', '+2 boucliers pour l\'Âge en cours.', { bat: 2 }),
+  decouverte('d4', 'Bronze', '+2 boucliers.', { bat: 2 }),
   decouverte('d5', 'Astronomie', '3 PV et tu rejoues immédiatement.', { pv: 3, effets: [{ type: 'rejouer' }] }),
   decouverte('d6', 'Routes', 'Chaque ressource achetée coûte 1 pièce de moins (minimum 1).',
     { effets: [{ type: 'reductionCommerce' }] }),

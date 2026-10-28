@@ -54,7 +54,7 @@ const Jeu = (() => {
       age: 0,
       phase: 'draftMonuments',      // draftMonuments | jeu | decouverte | defausseAdverse | construireDefausse | choixPremier | fin
       courant: ORDRE_DRAFT[0],
-      joueurs: noms.map((n) => ({ nom: n, or: OR_DEPART, cartes: [], monuments: [], decouvertes: [], boucliersAge: 0 })),
+      joueurs: noms.map((n) => ({ nom: n, or: OR_DEPART, cartes: [], monuments: [], decouvertes: [], boucliers: 0 })),
       pyramide: [],               // rangées de la pointe à la base ; une carte prise laisse null
       defausse: [],
       decouvertesVisibles: pile.slice(0, 4),
@@ -117,7 +117,6 @@ const Jeu = (() => {
     } else {
       distribuer(age);
     }
-    s.joueurs.forEach((j) => { j.boucliersAge = 0; });
     s.courant = premier;
     s.phase = 'jeu';
     evt({ type: 'nouvelAge', age });
@@ -239,6 +238,14 @@ const Jeu = (() => {
     evt({ type: 'or', joueur: ji, delta: reel });
   }
 
+  // Les boucliers se cumulent toute la partie ; chacun pousse aussitôt le pion vers la capitale adverse.
+  function gagnerBoucliers(ji, n) {
+    if (!n) return;
+    s.joueurs[ji].boucliers += n;
+    log(`${J(ji)} gagne ${n} bouclier(s) : le pion avance vers ${J(1 - ji)}.`);
+    deplacerPion(ji === 0 ? n : -n);
+  }
+
   function payer(ji, c) {
     if (!c.total) return;
     gagnerOr(ji, -c.total);
@@ -253,7 +260,7 @@ const Jeu = (() => {
     const j = s.joueurs[ji];
     const g = carte.gain;
     gagnerOr(ji, g.or);
-    j.boucliersAge += g.points.bataille;
+    gagnerBoucliers(ji, g.points.bataille);
     g.effets.forEach((e) => {
       if (e.type === 'orParCarte') {
         const cites = e.cible === 'max' ? s.joueurs : [j];
@@ -270,7 +277,7 @@ const Jeu = (() => {
   // Gain immédiat d'une étape de monument ou d'une découverte.
   function appliquerGainImmediat(ji, g) {
     gagnerOr(ji, g.or);
-    s.joueurs[ji].boucliersAge += g.bat;
+    gagnerBoucliers(ji, g.bat);
     g.effets.forEach((e) => {
       if (e.type === 'rejouer') s.rejouer = true;
       if (e.type === 'decouverte') s.decouvertesEnAttente++;
@@ -397,6 +404,8 @@ const Jeu = (() => {
   function continuer() {
     const savant = s.joueurs.findIndex((j) => Object.keys(symboles(j)).length >= SYMBOLES_VICTOIRE);
     if (savant >= 0) return terminer(savant, 'savoir');
+    const pos = s.militaire.pos;
+    if (Math.abs(pos) >= SEUIL_CAPITALE) return terminer(pos > 0 ? 0 : 1, 'militaire');
     if (s.choixEnAttente.length) {
       s.phase = s.choixEnAttente[0].type;
       return;
@@ -433,11 +442,8 @@ const Jeu = (() => {
   }
 
   function finAge() {
-    const [a, b] = s.joueurs.map((j) => j.boucliersAge);
-    log(`Fin de l'Âge ${['', 'I', 'II', 'III'][s.age]} — boucliers ${a} contre ${b}`, 'age');
-    if (a !== b) deplacerPion(a - b);
+    log(`Fin de l'Âge ${['', 'I', 'II', 'III'][s.age]}`, 'age');
     const pos = s.militaire.pos;
-    if (Math.abs(pos) >= SEUIL_CAPITALE) return terminer(pos > 0 ? 0 : 1, 'militaire');
     if (s.age === 3) return terminer(null, 'civile');
     // Le joueur mené militairement choisit ; à égalité, le dernier joueur actif.
     s.choisisseur = pos > 0 ? 1 : pos < 0 ? 0 : s.courant;
@@ -504,8 +510,15 @@ const Jeu = (() => {
     log(gagnant === null ? 'Égalité parfaite !' : `${J(gagnant)} gagne par ${libelle} !`, 'fin');
   }
 
+  // Outil de test : termine la partie tout de suite par le type de victoire voulu.
+  function forcerVictoire(type, gagnant) {
+    if (s.phase === 'fin') return false;
+    terminer(gagnant, type);
+    return true;
+  }
+
   return {
-    nouvellePartie, choisirMonument, jouer, choisirDecouverte, choisirPremier, choisirCarte, cartesAuChoix,
+    nouvellePartie, forcerVictoire, choisirMonument, jouer, choisirDecouverte, choisirPremier, choisirCarte, cartesAuChoix,
     etat: () => s,
     estAccessible, calculerCout, production, prixAchat, prixVente, estChainee, symboles, score,
     ORDRE_DRAFT, SEUIL_CAPITALE, PILLAGES,

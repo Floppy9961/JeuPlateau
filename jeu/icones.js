@@ -698,5 +698,13 @@ const Icones = (() => {
 
   const charger = () => Promise.all(Object.keys(CONSTRUCTEURS).map(rogner));
 
-  return { image, animer, charger, rognee: (res) => rognees[res], RESSOURCES: Object.keys(CONSTRUCTEURS) };
+  // Modèle 3D seul (nouvel objet à chaque appel), dans son orientation d'icône, pour le poser dans une autre scène.
+  function objet(res) {
+    const pivot = new THREE.Group();
+    pivot.add(CONSTRUCTEURS[res]());
+    pivot.rotation.y = ORIENTATION[res] ?? -0.4;
+    return pivot;
+  }
+
+  return { image, animer, objet, charger, rognee: (res) => rognees[res], RESSOURCES: Object.keys(CONSTRUCTEURS) };
 })();
