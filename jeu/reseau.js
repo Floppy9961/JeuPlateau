@@ -6,12 +6,16 @@ const Reseau = (() => {
   // Pas de 0/O ni de 1/I/L : un code qui se lit et se dicte sans erreur.
   const LETTRES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const LONGUEUR_CODE = 5;
+  // Le service de connexion public répond d'ordinaire en une fraction de seconde ; une tentative qui traîne
+  // est abandonnée et relancée, ce qui suffit le plus souvent à le débloquer.
+  const DELAI_TENTATIVE = 2500;
+  const TENTATIVES = 4;
 
   let peer = null;
-  let ouverture = null;    // promesse tenue quand le service de connexion a accepté notre identifiant
-  let mode = null;         // 'creer' | 'rejoindre' : ce pour quoi le peer a été ouvert
-  let code = null;         // code de la partie, côté hôte
+  let ouverture = null;    // promesse tenue quand le service de connexion a accepté notre code
+  let code = null;         // code de la partie (le même peer sert à créer comme à rejoindre)
   let quandInvite = null;  // hôte : appelé quand l'adversaire se présente
+  let surLenteur = null;   // appelé quand une tentative traîne et qu'on en relance une
   let conn = null;
   let moi = null;          // 0 : hôte (joueur 1), 1 : invité (joueur 2) ; null hors ligne
   let surMessage = () => {};
@@ -23,12 +27,12 @@ const Reseau = (() => {
 
   const MESSAGES_ERREUR = {
     'peer-unavailable': 'Aucune partie avec ce code.',
-    'unavailable-id': 'Ce code est déjà pris, réessaie.',
     network: 'Connexion au service impossible. Vérifie ta connexion Internet.',
     'server-error': 'Le service de connexion ne répond pas.',
     'browser-incompatible': 'Ce navigateur ne permet pas le jeu en ligne.',
+    lent: 'Le service de connexion ne répond pas. Réessaie dans un moment.',
   };
-  const erreur = (e) => new Error(MESSAGES_ERREUR[e && e.type] || 'La connexion a échoué.');
+  const erreur = (e) => Object.assign(new Error(MESSAGES_ERREUR[e && e.type] || 'La connexion a échoué.'), { type: e && e.type });
 
   function brancher(c) {
     conn = c;
@@ -40,52 +44,66 @@ const Reseau = (() => {
     });
   }
 
-  // Ouvre la liaison avec le service de connexion dès que le joueur choisit « créer » ou « rejoindre » :
-  // elle est prête le temps qu'il écrive son nom, et le code de l'hôte s'affiche aussitôt.
-  function preparer(m) {
-    if (peer && mode === m && !peer.destroyed && !peer.disconnected) return;
-    quitter();
-    mode = m;
-    code = m === 'creer' ? genererCode() : null;
-    const p = m === 'creer' ? new Peer(PREFIXE + code) : new Peer();
+  // Un peer à notre code : il reçoit l'adversaire si l'on crée la partie, ou se connecte à lui si l'on rejoint.
+  function nouveauPeer() {
+    code = genererCode();
+    const p = new Peer(PREFIXE + code);
     peer = p;
-    ouverture = new Promise((ok, ko) => {
-      p.on('open', ok);
-      p.on('error', (e) => ko(erreur(e)));
-    });
-    ouverture.catch(() => {});
-    if (m === 'creer') {
-      p.on('connection', (c) => {
-        // Une seule partie à la fois : un deuxième visiteur est éconduit.
-        if (conn) return c.on('open', () => c.close());
-        c.on('open', () => {
-          moi = 0;
-          brancher(c);
-        });
-        c.on('data', (msg) => { if (msg && msg.t === 'salut' && quandInvite) quandInvite(msg.nom); });
+    p.on('connection', (c) => {
+      // On n'accepte que si l'on a créé une partie, et une seule à la fois.
+      if (conn || !quandInvite) return c.on('open', () => c.close());
+      c.on('open', () => {
+        moi = 0;
+        brancher(c);
       });
+      c.on('data', (msg) => { if (msg && msg.t === 'salut' && quandInvite) quandInvite(msg.nom); });
+    });
+    return p;
+  }
+
+  async function ouvrir() {
+    let derniere = null;
+    for (let essai = 0; essai < TENTATIVES; essai++) {
+      const p = nouveauPeer();
+      try {
+        await new Promise((ok, ko) => {
+          p.on('open', ok);
+          p.on('error', (e) => ko(erreur(e)));
+          setTimeout(() => ko(erreur({ type: 'lent' })), DELAI_TENTATIVE);
+        });
+        return;
+      } catch (e) {
+        if (peer !== p) throw e;   // abandonné entre-temps (Retour, partie sur ce PC)
+        derniere = e;
+        p.destroy();
+        peer = null;
+        if (e.type === 'browser-incompatible') break;
+        if (surLenteur) surLenteur();
+      }
     }
+    throw derniere;
+  }
+
+  // Ouvre la liaison dès l'affichage du menu : elle est prête, et le code réservé, avant même le choix du joueur.
+  function preparer() {
+    if (peer && !peer.destroyed && !peer.disconnected && ouverture) return ouverture;
+    quitter();
+    const o = ouvrir();
+    ouverture = o;
+    o.catch(() => { if (ouverture === o) ouverture = null; });
+    return o;
   }
 
   // Rend le code de la partie ; quand(nom) est appelé quand l'adversaire se présente.
   async function creer(quand) {
     quandInvite = quand;
-    preparer('creer');
-    try {
-      await ouverture;
-    } catch (e) {
-      // Code déjà pris (rarissime) : on en tire un autre.
-      quitter();
-      quandInvite = quand;
-      preparer('creer');
-      await ouverture;
-    }
+    await preparer();
     return code;
   }
 
   async function rejoindre(c, nom) {
-    preparer('rejoindre');
-    await ouverture;
+    quandInvite = null;
+    await preparer();
     const p = peer;
     return new Promise((ok, ko) => {
       // « Aucune partie avec ce code » arrive par le peer, pas par la connexion.
@@ -111,7 +129,6 @@ const Reseau = (() => {
     conn = null;
     peer = null;
     ouverture = null;
-    mode = null;
     code = null;
     quandInvite = null;
     moi = null;
@@ -123,6 +140,7 @@ const Reseau = (() => {
     LONGUEUR_CODE,
     enLigne: () => moi !== null,
     moi: () => moi,
+    surLenteur: (f) => { surLenteur = f; },
     surMessage: (f) => { surMessage = f; },
     surFermeture: (f) => { surFermeture = f; },
   };

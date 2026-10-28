@@ -645,9 +645,13 @@
             <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
             <button class="tuile" data-mode="rejoindre"><b>Rejoindre une partie</b><span>Saisis le code que ton adversaire t'a envoyé.</span></button>
           </div>`);
+        // La liaison en ligne s'ouvre dès maintenant : le code est réservé avant même le choix du joueur.
+        Reseau.surLenteur(null);
+        Reseau.preparer().catch(() => {});
         m.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
           const mode = b.dataset.mode;
           if (mode === 'local') {
+            Reseau.quitter();
             fermerModale();
             livreDesNoms().then((noms) => fini({ noms }));
           } else formulaire(mode);
@@ -656,8 +660,6 @@
 
       const formulaire = (mode) => {
         const creer = mode === 'creer';
-        // La liaison s'ouvre tout de suite, pendant que le joueur écrit son nom.
-        Reseau.preparer(mode);
         const m = ouvrirModale(`
           <h2>${creer ? 'Créer une partie en ligne' : 'Rejoindre une partie'}</h2>
           <form class="en-ligne">
@@ -677,6 +679,12 @@
         try { form.nom.value = localStorage.getItem('nom-en-ligne') || ''; } catch { /* stockage indisponible */ }
         (form.nom.value ? form.code || form.nom : form.nom).focus();
         $('[data-retour]', m).addEventListener('click', () => { actif = false; attenteDebut = null; Reseau.quitter(); menu(); });
+        // Le service de connexion traîne : on le dit, une nouvelle tentative est déjà partie.
+        Reseau.surLenteur(() => {
+          if (!actif) return;
+          const zone = creer ? $('.en-ligne-code', m) : etat;
+          zone.innerHTML = '<span class="attente">Le service de connexion est lent, nouvelle tentative…</span>';
+        });
 
         const verrouiller = (oui) => {
           form.querySelectorAll('input').forEach((i) => { i.disabled = oui; });
@@ -702,8 +710,7 @@
           fermerModale();
           fini({ noms, graine });
         };
-        if (creer) {
-          Reseau.creer((nom) => {
+        const demanderCode = () => Reseau.creer((nom) => {
             nomInvite = nom || '';
             if (nomHote === null) etat.textContent = `${nettoyerNom(String(nomInvite)) || 'Ton adversaire'} est arrivé : valide ton nom !`;
             lancer();
@@ -718,9 +725,14 @@
             });
           }, (err) => {
             if (!actif) return;
-            $('.en-ligne-code', m).innerHTML = `<span class="erreur">${err.message}</span>`;
+            const zone = $('.en-ligne-code', m);
+            zone.innerHTML = `<span class="erreur">${err.message}</span><button type="button" data-reessayer>Réessayer</button>`;
+            $('[data-reessayer]', zone).addEventListener('click', () => {
+              zone.innerHTML = '<span class="attente">Création du code…</span>';
+              demanderCode();
+            });
           });
-        }
+        if (creer) demanderCode();
 
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
