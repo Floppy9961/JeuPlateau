@@ -97,9 +97,19 @@ const VR = (() => {
   const ECHELLE = 10;                        // unités de la table par mètre
   const SIEGE = { y: 4.6, z: 9.2 };          // tête du joueur assis : 46 cm au-dessus de la table, au bord, côté +z
   const HAUT = V(0, 1, 0);
-  // Carte tenue, dans le repère de la poignée : au-dessus du poing (son orientation, elle, suit les yeux : poseMain).
-  // Presque deux fois sa taille sur la table (13 × 18 cm) : le texte et les icônes se lisent dans le casque.
-  const TENUE = { pos: V(0, 1.0, -0.6), echelle: 1.9 };
+  // Anneau doré du modèle de manette (repère de la poignée), voir modeleManette.
+  const ANNEAU = { pos: V(0, 0.15, -0.5), inclinaison: Math.PI / 2 + 0.35 };
+  // Carte tenue : couchée sur l'anneau, parallèle à lui, face vers le haut et le haut de la carte vers l'avant ;
+  // posée juste au-dessus (elle suit la manette). Presque deux fois sa taille sur la table (13 × 18 cm) : lisible.
+  const TENUE = (() => {
+    const qAnneau = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), ANNEAU.inclinaison);
+    const dessus = V(0, 0, -1).applyQuaternion(qAnneau);   // normale de l'anneau, côté haut
+    return {
+      pos: ANNEAU.pos.clone().addScaledVector(dessus, 0.06),
+      quat: qAnneau.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI)),
+      echelle: 1.9,
+    };
+  })();
   // Une carte posée sur la table a sa face vers le haut (+y) ; la copie tenue en main a sa face vers +z.
   const qPlat = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2);
   const POLICE = 'system-ui, "Segoe UI", sans-serif';
@@ -168,6 +178,10 @@ const VR = (() => {
     if (couche && 'fixedFoveation' in couche) couche.fixedFoveation = 1;
     session = s;
     enSession = true;
+    neutre = null;
+    // Recentrage du casque lui-même (bouton du système) : la pièce réelle a bougé, on relève la nouvelle position neutre.
+    const espace = renderer.xr.getReferenceSpace && renderer.xr.getReferenceSpace();
+    if (espace && espace.addEventListener) espace.addEventListener('reset', () => { neutre = null; aRecentrer = 3; });
     s.addEventListener('end', sortir);
     camVR = renderer.xr.getCamera(tete);
     scene.add(support);
@@ -282,16 +296,28 @@ const VR = (() => {
     return { pos: V(0, SIEGE.y + hauteur, loin ? -SIEGE.z : SIEGE.z), lacet, quat: new THREE.Quaternion().setFromAxisAngle(HAUT, lacet) };
   }
 
-  // Le support est tourné et déplacé pour que la tête soit à sa place, le regard dans l'axe de la table.
-  function recentrer() {
-    const cible = repere();
+  // Position neutre de la tête dans la pièce réelle (où elle est, où elle regarde), relevée une fois : au début,
+  // à l'appui sur le joystick, ou quand le casque refait son propre recentrage. Chaque changement de place
+  // (bibliothèque, retour à table) s'aligne sur elle et non sur la pose du moment : un joueur qui regarde
+  // ailleurs ou se penche à cet instant reste exactement à sa place, sans décalage.
+  let neutre = null;
+  function calibrer() {
     const e = camVR.matrix.elements;
-    const local = V(e[12], e[13], e[14]);
-    const lacet = lacetDe(tmpQ.setFromRotationMatrix(camVR.matrix));
-    support.rotation.set(0, cible.lacet - lacet, 0);
-    support.position.copy(cible.pos).sub(local.applyAxisAngle(HAUT, support.rotation.y));
+    neutre = { local: V(e[12], e[13], e[14]), lacet: lacetDe(tmpQ.setFromRotationMatrix(camVR.matrix)) };
+  }
+
+  // Le support est tourné et déplacé pour que la tête (en position neutre) soit à sa place, le regard dans l'axe de la table.
+  function recentrer() {
+    if (!neutre) calibrer();
+    const cible = repere();
+    support.rotation.set(0, cible.lacet - neutre.lacet, 0);
+    support.position.copy(cible.pos).sub(neutre.local.clone().applyAxisAngle(HAUT, support.rotation.y));
     support.updateMatrixWorld(true);
   }
+
+  // Côté de la table du joueur du casque, fixe pendant toute la partie : le sien en ligne, celui du joueur 1 sur ce PC
+  // (sur ce PC, passer de l'autre côté à chaque tour le téléportait à chaque action).
+  const siege = () => (Reseau.enLigne() ? Reseau.moi() : 0);
 
   function hausser(dy) {
     const avant = hauteur;
@@ -309,7 +335,8 @@ const VR = (() => {
   function majLieu() {
     const b = Table3D.biblio.etat();
     const nouveau = b.actif && !b.retour ? 'biblio' : 'table';
-    const assis = T.assis();
+    const assis = siege();
+    T.siege(assis);
     if (nouveau === lieu && assis === assisVR) return;
     const premier = lieu === null;
     lieu = nouveau;
@@ -377,8 +404,8 @@ const VR = (() => {
     dessus.position.set(0, 0.12, -0.42);
     dessus.rotation.x = 0.35;
     const anneau = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 8, 32), dore);
-    anneau.position.set(0, 0.15, -0.5);
-    anneau.rotation.x = Math.PI / 2 + 0.35;
+    anneau.position.copy(ANNEAU.pos);
+    anneau.rotation.x = ANNEAU.inclinaison;
     g.add(poignee, dessus, anneau);
     return g;
   }
@@ -455,7 +482,7 @@ const VR = (() => {
     }
     if (b.f.index || b.f.majeur || b.f.bas || b.f.haut) mainActive = m;
     if (Math.abs(b.ay) > 0.3) hausser(-b.ay * (dt / 1000) * 2.5);
-    if (b.f.stick) Fondu.enchainer(() => { recentrer(); Panneaux.placer(); });
+    if (b.f.stick) Fondu.enchainer(() => { calibrer(); recentrer(); Panneaux.placer(); });
     if (b.f.bas || b.f.haut) {
       if (m.source.handedness === 'left') {
         // X / Y : la bibliothèque, comme le bouton de la page (utilisable même quand la table est verrouillée).
@@ -608,14 +635,12 @@ const VR = (() => {
 
   const pose = () => ({ pos: V(), quat: new THREE.Quaternion(), echelle: 1 });
 
-  // Au-dessus du poing, et toujours face aux yeux, le haut de la carte en haut : elle se lit quelle que soit
-  // la façon dont on tient la manette.
-  const m4Tenue = new THREE.Matrix4();
+  // Sur l'anneau doré de la manette (voir TENUE).
   function poseMain(m, sortie) {
     const o = m.prise.visible ? m.prise : m.rayon;
     o.matrixWorld.decompose(tmpV, tmpQ, tmpS);
     sortie.pos.copy(TENUE.pos).applyQuaternion(tmpQ).add(tmpV);
-    sortie.quat.setFromRotationMatrix(m4Tenue.lookAt(posTete, sortie.pos, HAUT));
+    sortie.quat.copy(tmpQ).multiply(TENUE.quat);
     sortie.echelle = TENUE.echelle;
     return sortie;
   }
@@ -1197,8 +1222,28 @@ const VR = (() => {
           } catch { /* toile illisible : laissée vide */ }
         }
       });
+      cacherDos(el, src, dst);
       if (getComputedStyle(el).position !== 'fixed' || modal(el)) fixer(c, el.getBoundingClientRect());
       return c;
+    }
+
+    // Faces vues de dos (backface-visibility: hidden, comme la couverture du livre des noms et sa page de gauche) :
+    // l'image à plat ne sait pas les cacher, et la page de gauche se peignait par-dessus la couverture. On compose
+    // les transformations de la face et de ses ancêtres (celles de la copie, animations comprises) : de dos, cachée.
+    function cacherDos(racine, src, dst) {
+      const copieDe = new Map(src.map((s, i) => [s, dst[i]]));
+      src.forEach((s, i) => {
+        if (getComputedStyle(s).backfaceVisibility !== 'hidden') return;
+        const chaine = [];
+        for (let a = s; a; a = a === racine ? null : a.parentElement) chaine.unshift(a);
+        let m = new DOMMatrix();
+        for (const a of chaine) {
+          const tr = copieDe.get(a).style.transform || getComputedStyle(a).transform;
+          if (!tr || tr === 'none') continue;
+          try { m = m.multiply(new DOMMatrix(tr)); } catch { /* transformation illisible : ignorée */ }
+        }
+        if (m.m33 < 0) dst[i].style.setProperty('visibility', 'hidden', 'important');
+      });
     }
 
     // Fenêtre ouverte par showModal (règles) : sa copie n'est plus « modale », on la fige à sa place.
@@ -1286,10 +1331,10 @@ const VR = (() => {
       p.mesh.scale.set(z.w * upp, z.h * upp, 1);
       const centre = rep.pos.clone();
       if (p.id === 'ecran') {
-        // Le centre de la page tombe au centre de l'écran, à 80 cm devant les yeux, un peu plus bas qu'eux.
+        // Le centre de la page tombe au centre de l'écran, à 66 cm devant les yeux, un peu plus bas qu'eux.
         const dx = z.x + z.w / 2 - innerWidth / 2;
         const dy = z.y + z.h / 2 - innerHeight / 2;
-        centre.addScaledVector(avantV, 8).add(V(dx * upp, -0.6 - dy * upp, 0).applyQuaternion(rep.quat));
+        centre.addScaledVector(avantV, 6.6).add(V(dx * upp, -0.6 - dy * upp, 0).applyQuaternion(rep.quat));
       } else if (p.id === 'entete') {
         centre.addScaledVector(avantV, 11).addScaledVector(HAUT, 3.6);
       } else if (p.id === 'hudLoin') {
@@ -1631,6 +1676,16 @@ const VR = (() => {
       if (!m || !m.isMeshStandardMaterial) return m;
       let c = copies.get(m);
       if (c) return c;
+      // Pages des livres : elles s'éclairent elles-mêmes sur PC (image en émission) ; sous l'éclairage simple du
+      // casque, cela les délavait en un voile beige. Ici, l'image telle quelle, sans lumière : nette et lisible.
+      if (m.userData.page) {
+        c = new THREE.MeshBasicMaterial({ color: 0xf2f2f2 });
+        for (const k of PROPRIETES) c[k] = m[k];
+        c.map = m.map;
+        c.userData.original = m;   // table3d.js y pose les images des pages (poserTexture)
+        copies.set(m, c);
+        return c;
+      }
       c = m.flatShading
         ? new THREE.MeshPhongMaterial({ flatShading: true, shininess: 8, specular: 0x0c0c0c })
         : new THREE.MeshLambertMaterial();
@@ -1680,9 +1735,11 @@ const VR = (() => {
 
     function synchroniser() {
       for (const [m, c] of copies) {
-        c.color.copy(m.color);
-        c.emissive.copy(m.emissive);
-        c.emissiveIntensity = m.emissiveIntensity;
+        if (!c.isMeshBasicMaterial) {
+          c.color.copy(m.color);
+          c.emissive.copy(m.emissive);
+          c.emissiveIntensity = m.emissiveIntensity;
+        }
         c.opacity = m.opacity;
         c.transparent = m.transparent;
         c.visible = m.visible;
@@ -1708,8 +1765,8 @@ const VR = (() => {
         o.children.forEach(parcourir);
         if (!o.isMesh) return;
         const mats = [].concat(o.material);
-        // Transparent ou avec une image : seulement avec les pièces qui ont la même apparence, voir plus bas.
-        const partageable = (m) => m.transparent || m.map;
+        // Avec une image : seulement avec les pièces qui ont la même apparence, voir plus bas.
+        const partageable = (m) => !!m.map;
         // Couleurs par sommet (modèles des monuments) : acceptées si elles sont en RGB, et seulement pour les pièces opaques.
         const sommets = o.geometry.attributes.color;
         if (mats.some((m) => !m || (m.vertexColors && (!sommets || sommets.itemSize !== 3 || partageable(m)))
@@ -1731,7 +1788,7 @@ const VR = (() => {
           // Matériaux sans éclairage (lueurs) : entre eux seulement. Partagés : même image, même couleur, même transparence.
           const cle = partage
             ? `p|${m.type}|${m.map ? m.map.uuid : ''}|${m.color.getHex()}|${m.opacity}|${m.side}|${m.blending}|${m.depthWrite}|${m.alphaTest}`
-            : !m.emissive ? `b|${m.side}` : `${m.side}|${m.emissive.getHex()}|${m.emissiveIntensity}`;
+            : `${m.transparent ? `t${m.opacity}|${m.depthWrite}|` : ''}${!m.emissive ? `b|${m.side}` : `${m.side}|${m.emissive.getHex()}|${m.emissiveIntensity}`}`;
           if (!lots.has(cle)) lots.set(cle, { m, partage, positions: [], normales: [], couleurs: [], uvs: [] });
           const lot = lots.get(cle);
           const fin = Math.min(g.start + g.count, n);
@@ -1775,6 +1832,8 @@ const VR = (() => {
           geo.setAttribute('color', new THREE.BufferAttribute(concat(lot.couleurs), 3));
           mat = lot.m.emissive ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshBasicMaterial({ vertexColors: true });
           mat.side = lot.m.side;
+          // Pièces translucides (icônes estompées, parties « fantômes » d'un monument) : même transparence.
+          if (lot.m.transparent) Object.assign(mat, { transparent: true, opacity: lot.m.opacity, depthWrite: lot.m.depthWrite });
           if (lot.m.emissive) {
             mat.emissive.copy(lot.m.emissive);
             mat.emissiveIntensity = lot.m.emissiveIntensity;

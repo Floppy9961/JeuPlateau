@@ -4375,47 +4375,54 @@ const Table3D = (() => {
         m.opacity = n ? m.userData.opacite : m.userData.opacite * 0.4;
         m.needsUpdate = true;
       });
-      if (compteursVR && !c.sprite) creerCompteVR(c, g.userData.pas);
-      if (c.sprite) dessinerCompteVR(c);
+      if (compteursVR && !c.plaque) { creerCompteVR(c, g.userData.pas); orienterCompteursVR(); }
+      if (c.plaque) dessinerCompteVR(c);
     }
   }
 
-  // Dans le casque, les étiquettes de la page ne se voient pas, et les petits modèles 3D coûtent une dizaine
-  // d'appels de dessin chacun : chaque case devient une icône plate avec son chiffre, toujours tournée vers le joueur.
-  // Créées à la première entrée dans le casque.
+  // Dans le casque, les étiquettes de la page ne se voient pas : chaque case garde son modèle 3D fixe, comme
+  // ailleurs, et porte son chiffre sur une petite plaque immobile, dressée face au joueur (tournée vers sa place,
+  // jamais vers ses yeux : elle ne bouge pas). Les modèles sont fusionnés par vr.js (voir statiques).
   let compteursVR = false;
+  let faceVR = 0;   // côté de la table où est assis le joueur du casque (0 : +z)
   function majCompteursVR(xr) {
     if (xr === compteursVR) return;
     compteursVR = xr;
     bandeaux.forEach((g) => g && Object.values(g.userData.cases).forEach((c) => {
-      if (xr && !c.sprite) creerCompteVR(c, g.userData.pas);
-      if (c.sprite) c.sprite.visible = xr;
-      c.modele.visible = !xr;
+      if (xr && !c.plaque) creerCompteVR(c, g.userData.pas);
+      if (c.plaque) c.plaque.visible = xr;
+    }));
+    orienterCompteursVR();
+  }
+
+  // Les plaques des deux bandeaux se lisent depuis la place du joueur du casque.
+  function orienterCompteursVR() {
+    bandeaux.forEach((g, ji) => g && Object.values(g.userData.cases).forEach((c) => {
+      if (c.plaque) c.plaque.rotation.y = (faceVR === 1 ? Math.PI : 0) - (ji === 0 ? 0 : Math.PI);
     }));
   }
 
   function creerCompteVR(c, pas) {
-    const [cv, ctx] = toile(160, 160);
-    c.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture(cv), transparent: true }));
-    c.sprite.scale.set(pas * 0.95, pas * 0.95, 1);
-    c.sprite.position.y = pas * 0.42;
-    c.sprite.renderOrder = 12;
+    const [cv, ctx] = toile(128, 128);
+    const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texture(cv), transparent: true, depthWrite: false }));
+    plaque.scale.setScalar(pas * 0.5);
+    // Au pied du modèle, un peu devant et sur le côté : le chiffre ne cache pas l'icône.
+    plaque.position.set(pas * 0.28, pas * 0.22, pas * 0.3);
+    plaque.renderOrder = 12;
+    plaque.userData.vivant = true;   // son image change : pas dans les blocs fusionnés
+    c.plaque = plaque;
     c.ctxVR = ctx;
-    c.support.add(c.sprite);
-    c.modele.visible = !compteursVR;
+    c.support.add(plaque);
     dessinerCompteVR(c);
   }
 
   function dessinerCompteVR(c) {
     const ctx = c.ctxVR;
-    ctx.clearRect(0, 0, 160, 160);
-    ctx.globalAlpha = c.n ? 1 : 0.4;
-    const icone = typeof Icones !== 'undefined' && Icones.rognee(c.r);
-    if (icone) ctx.drawImage(icone.canvas, 8, 4, 128, 128);
+    ctx.clearRect(0, 0, 128, 128);
     ctx.globalAlpha = c.n ? 1 : 0.6;
-    chiffre(ctx, String(c.n || 0), 112, 118, 30);
+    chiffre(ctx, String(c.n || 0), 64, 68, 48);
     ctx.globalAlpha = 1;
-    c.sprite.material.map.needsUpdate = true;
+    c.plaque.material.map.needsUpdate = true;
   }
 
   // À chaque image : les chiffres suivent leur modèle à l'écran.
@@ -5437,8 +5444,12 @@ const Table3D = (() => {
   }
 
   function poserTexture(mat, t) {
-    mat.map = t;
-    mat.emissiveMap = t;
+    // Dans le casque, la page porte une copie simplifiée de son matériau (vr.js) : l'image va à l'original,
+    // que la copie suit ; sinon la copie reprendrait aussitôt l'ancienne image (une page vide).
+    const m = mat.userData.original || mat;
+    m.map = t;
+    m.emissiveMap = t;
+    if (m !== mat) mat.map = t;
   }
 
   // Les modèles 3D arrivent page après page, en commençant par la double page ouverte.
@@ -5463,7 +5474,9 @@ const Table3D = (() => {
   // ----- Les livres en 3D -----
 
   function matPage() {
-    return new THREE.MeshStandardMaterial({ map: fondTex(), emissive: 0xffffff, emissiveMap: fondTex(), emissiveIntensity: 0.16, roughness: 0.95 });
+    const m = new THREE.MeshStandardMaterial({ map: fondTex(), emissive: 0xffffff, emissiveMap: fondTex(), emissiveIntensity: 0.16, roughness: 0.95 });
+    m.userData.page = true;   // dans le casque : rendue sans éclairage (vr.js)
+    return m;
   }
   let texFondVide = null;
   const fondTex = () => texFondVide || (texFondVide = texture(fondPage(true)));
@@ -6673,6 +6686,8 @@ const Table3D = (() => {
       { o: piste, sig: () => 1, exclure: new Set([pion, ...jetons]) },
     ];
     pieces.forEach((g) => { if (g) liste.push({ o: g, sig: () => g.userData.n }); });
+    // Bandeaux de production : refondus quand un chiffre change (une ressource estompée ou non).
+    bandeaux.forEach((g) => { if (g) liste.push({ o: g, sig: () => Object.values(g.userData.cases).map((c) => c.n).join() }); });
     for (const e of entites.values()) {
       if (e.cle.startsWith('monmod|') && !e.sortie) liste.push({ o: e.obj, sig: () => e.obj.userData.construites });
     }
@@ -6789,6 +6804,8 @@ const Table3D = (() => {
     modeVR,
     statiques,
     assis: () => assis,
+    // Place du joueur du casque, pour tourner vers lui les chiffres des bandeaux.
+    siege(s) { if (s !== faceVR) { faceVR = s; orienterCompteursVR(); } },
     verrou: () => verrou,
     toucher,
     proche,
