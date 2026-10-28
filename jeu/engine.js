@@ -95,8 +95,11 @@ const Jeu = (() => {
     return s;
   }
 
+  // Un indice reçu (clic, réseau, sauvegarde) doit désigner un élément de la liste.
+  const indiceValide = (i, liste) => Number.isInteger(i) && i >= 0 && i < liste.length;
+
   function choisirMonument(i) {
-    if (s.phase !== 'draftMonuments') return false;
+    if (s.phase !== 'draftMonuments' || !indiceValide(i, s.draft.offre)) return false;
     const ji = ORDRE_DRAFT[s.draft.pos];
     const [def] = s.draft.offre.splice(i, 1);
     s.joueurs[ji].monuments.push({ def, construites: 0, cartes: [] });
@@ -210,9 +213,18 @@ const Jeu = (() => {
 
     // Les productions « au choix » sont affectées de la façon la moins chère possible.
     let meilleur = { cout: Infinity, achats: {} };
+    // Sans solution : ce qui manque au mieux (ressources que ni le joueur ni l'adversaire ne produisent).
+    let manque = null;
+    let manqueTotal = Infinity;
     (function essayer(i) {
       if (i === choix.length) {
-        if (RESSOURCES.some((r) => besoin[r] > dispo[r])) return;
+        if (RESSOURCES.some((r) => besoin[r] > dispo[r])) {
+          const m = {};
+          let n = 0;
+          RESSOURCES.forEach((r) => { if (besoin[r] > dispo[r]) { m[r] = besoin[r] - dispo[r]; n += m[r]; } });
+          if (n < manqueTotal) { manqueTotal = n; manque = m; }
+          return;
+        }
         let c = 0;
         const achats = {};
         RESSOURCES.forEach((r) => { if (besoin[r] > 0) { c += besoin[r] * prix[r]; achats[r] = besoin[r]; } });
@@ -227,10 +239,13 @@ const Jeu = (() => {
 
     const orBanque = cout.or || 0;
     if (meilleur.cout === Infinity) {
-      return { possible: false, introuvable: true, gratuit: false, orBanque, commerce: 0, total: orBanque, achats: {} };
+      return { possible: false, introuvable: true, manque, gratuit: false, orBanque, commerce: 0, total: orBanque, achats: {} };
     }
     const total = orBanque + meilleur.cout;
-    return { possible: j.or >= total, gratuit: false, orBanque, commerce: meilleur.cout, total, achats: meilleur.achats };
+    return {
+      possible: j.or >= total, gratuit: false, orBanque, commerce: meilleur.cout, total, achats: meilleur.achats,
+      manqueOr: Math.max(0, total - j.or),
+    };
   }
 
   const compterCouleurs = (j, couleurs) => j.cartes.filter((c) => couleurs.includes(c.categorie)).length;
@@ -363,7 +378,7 @@ const Jeu = (() => {
 
   // action : 'construire' | 'vendre' | 'monument' (mi = index du monument)
   function jouer(r, k, action, mi) {
-    if (s.phase !== 'jeu' || !estAccessible(r, k)) return false;
+    if (s.phase !== 'jeu' || !Number.isInteger(r) || !Number.isInteger(k) || !estAccessible(r, k)) return false;
     const ji = s.courant;
     const j = s.joueurs[ji];
     const carte = s.pyramide[r][k].carte;
@@ -384,7 +399,7 @@ const Jeu = (() => {
       gagnerOr(ji, n);
       log(`${J(ji)} ${A('vend', 'vente')} ${C(carte)} pour ${n} pièces.`);
     } else if (action === 'monument') {
-      const m = j.monuments[mi];
+      const m = indiceValide(mi, j.monuments) ? j.monuments[mi] : null;
       if (!m || m.construites >= m.def.etapes.length) return false;
       const et = m.def.etapes[m.construites];
       const c = calculerCout(ji, et.cout);
@@ -405,7 +420,7 @@ const Jeu = (() => {
   }
 
   function choisirDecouverte(i) {
-    if (s.phase !== 'decouverte') return false;
+    if (s.phase !== 'decouverte' || !indiceValide(i, s.decouvertesVisibles)) return false;
     const ji = s.courant;
     const [d] = s.decouvertesVisibles.splice(i, 1);
     s.joueurs[ji].decouvertes.push(d);
@@ -418,7 +433,7 @@ const Jeu = (() => {
   }
 
   function choisirPremier(ji) {
-    if (s.phase !== 'choixPremier') return false;
+    if (s.phase !== 'choixPremier' || (ji !== 0 && ji !== 1)) return false;
     demarrerAge(s.age + 1, ji);
     return true;
   }
@@ -540,9 +555,11 @@ const Jeu = (() => {
   }
 
   return {
-    nouvellePartie, forcerVictoire, choisirMonument, jouer, choisirDecouverte, choisirPremier, choisirCarte, cartesAuChoix,
+    nouvellePartie, choisirMonument, jouer, choisirDecouverte, choisirPremier, choisirCarte, cartesAuChoix,
     etat: () => s,
     estAccessible, calculerCout, production, prixAchat, prixVente, estChainee, symboles, score,
     ORDRE_DRAFT, SEUIL_CAPITALE, PILLAGES,
+    // Outils de test, à part des actions du jeu : jamais transmis en ligne ni enregistrés dans une sauvegarde.
+    debug: { forcerVictoire },
   };
 })();

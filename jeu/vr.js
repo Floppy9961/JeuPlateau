@@ -128,6 +128,7 @@ const VR = (() => {
   let aRecentrer = 0;
   let images = 0;
   let hauteur = 0;
+  let surSol = false;   // la session connaît le vrai sol (repère « local-floor »)
   try { hauteur = clamp(+localStorage.getItem('vr-hauteur') || 0, -3, 4); } catch { /* stockage indisponible */ }
 
   const support = new THREE.Group();   // porte le joueur : tête et manettes y vivent, en unités de la table
@@ -164,7 +165,14 @@ const VR = (() => {
       jeu.avis(`Le casque n'a pas pu démarrer (${err.message}).`);
       return;
     }
-    renderer.xr.setReferenceSpaceType('local');
+    // Avec le sol réel (« local-floor »), le casque donne la hauteur de la tête au-dessus du vrai sol : le sol de la
+    // salle se cale dessus (voir recentrer). Sans lui, la tête est placée à une hauteur fixe au-dessus de la table.
+    surSol = false;
+    try {
+      await s.requestReferenceSpace('local-floor');
+      surSol = true;
+    } catch { /* espace indisponible : repère « local » */ }
+    renderer.xr.setReferenceSpaceType(surSol ? 'local-floor' : 'local');
     renderer.xr.setFramebufferScaleFactor(Qualite.echelle());
     try {
       await renderer.xr.setSession(s);
@@ -309,11 +317,18 @@ const VR = (() => {
   }
 
   // Le support est tourné et déplacé pour que la tête (en position neutre) soit à sa place, le regard dans l'axe de la table.
+  // À table, avec le vrai sol connu : le sol de la salle est posé sur le vrai sol (l'origine du repère), et la
+  // table, à 78 cm comme une vraie, arrive sous les mains d'un joueur assis. Le joystick ajuste encore la hauteur.
+  // Une tête qui finirait sous le plateau ou très haut au-dessus (sol mal réglé dans le casque) : hauteur fixe.
   function recentrer() {
     if (!neutre) calibrer();
     const cible = repere();
     support.rotation.set(0, cible.lacet - neutre.lacet, 0);
     support.position.copy(cible.pos).sub(neutre.local.clone().applyAxisAngle(HAUT, support.rotation.y));
+    if (lieu === 'table' && surSol) {
+      const teteSurTable = T.Y_SOL + neutre.local.y + hauteur;
+      if (teteSurTable > 2 && teteSurTable < 12) support.position.y = T.Y_SOL + hauteur;
+    }
     support.updateMatrixWorld(true);
   }
 
@@ -603,8 +618,10 @@ const VR = (() => {
     const [l, p] = info.taille;
     const face = new THREE.MeshBasicMaterial({ map: info.tex || null });
     const dos = new THREE.MeshBasicMaterial({ map: info.dos || null, color: info.dos ? 0xffffff : 0x9c7a3e });
-    const bord = new THREE.MeshBasicMaterial({ color: 0xe8dcc2 });
-    const copie = new THREE.Mesh(new THREE.BoxGeometry(l, p, 0.014), [bord, bord, bord, bord, face, dos]);
+    // Une carte garde ses coins arrondis et sa tranche ; une tuile (monument, découverte) reste une plaque.
+    const bord = info.carte ? new THREE.MeshBasicMaterial({ map: T.matBordCarte().map }) : new THREE.MeshBasicMaterial({ color: 0xe8dcc2 });
+    const geo = info.carte ? T.geometrieCarte(l, p, { face: 4, dos: 5, bord: 0, versZ: true }) : new THREE.BoxGeometry(l, p, 0.014);
+    const copie = new THREE.Mesh(geo, [bord, bord, bord, bord, face, dos]);
     copie.renderOrder = 5;
     scene.add(copie);
     T.imageNette(info).then((cv) => {
@@ -763,7 +780,10 @@ const VR = (() => {
   }
 
   const prix = (cc) => (cc.gratuit ? 'gratuit (lien)' : cc.total ? `${cc.total} pièce${cc.total > 1 ? 's' : ''}` : 'gratuit');
-  const impossible = (cc) => (cc.introuvable ? "ressources introuvables chez l'adversaire" : `trop cher (${cc.total} pièces)`);
+  // Ce qui manque, en toutes lettres (le panneau du casque n'a pas les icônes de la page).
+  const impossible = (cc) => (cc.introuvable
+    ? `il manque ${Object.entries(cc.manque || {}).map(([r, n]) => `${n} ${RESSOURCE_INFO[r].nom.toLowerCase()}`).join(', ')}`
+    : `il manque ${cc.manqueOr} pièce(s) (coût : ${cc.total})`);
 
   function majAimant(m, t, p) {
     let meilleur = null;

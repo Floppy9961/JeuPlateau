@@ -125,7 +125,8 @@ LES MONUMENTS
 -------------
 Il y a 12 monuments. À chaque partie, 8 sont tirés pour le choix des
 monuments ; les 4 autres restent dans la boîte. Chaque monument se bâtit
-en une seule fois, avec un gain immédiat.
+en une seule fois, avec un gain immédiat. Le nombre de monuments bâtis
+n'est pas limité : chaque joueur peut bâtir ses 4 monuments.
 
   Monument               Coût                            Gain
   Phare des marées       pierre, bois, verre             4 pièces, 1 PV, rejouer
@@ -168,9 +169,3 @@ FIN DE PARTIE : 3 FAÇONS DE GAGNER
       découvertes.
     * En cas d'égalité, on départage avec les PV des cartes bleues. S'il y
       a encore égalité, c'est une égalité parfaite.
-
-
-POINTS À VÉRIFIER
------------------
-- Le nombre de monuments bâtis n'est pas limité : les 2 joueurs peuvent
-  bâtir leurs 4 monuments.

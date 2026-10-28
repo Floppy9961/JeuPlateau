@@ -22,6 +22,7 @@
   let recues = []; // en ligne : actions de l'adversaire arrivées pendant l'animation de début, jouées ensuite
   let deconnexion = null; // en ligne : nom de l'adversaire parti
   let couleursPartie = ['bleu', 'rouge']; // couleur choisie par chaque joueur dans le livre des noms
+  let sauvegarde = null; // partie sur ce PC : { noms, couleurs, graine, coups, ecoule } (voir Sauvegarde)
 
   const hudDe = (ji) => $(`.hud[data-joueur="${ji}"]`);
 
@@ -412,7 +413,10 @@
     finale = 'animation';
     fermerModale();
     Table3D.figerBougies();
-    if (debutPartie !== null && !debugUtilise) noterDuree(performance.now() - debutPartie);
+    if (debutPartie !== null && !debugUtilise) {
+      noterDuree(performance.now() - debutPartie);
+      Stats.noter(s, performance.now() - debutPartie);
+    }
     const ici = partie;
     const { type, gagnant } = s.fin;
     Victoire.jouer(type, gagnant === null ? null : s.joueurs[gagnant].nom).then(() => {
@@ -448,14 +452,88 @@
     try { localStorage.setItem(CLE_DUREES, JSON.stringify([...durees(), Math.round(ms)].slice(-10))); } catch { /* stockage indisponible */ }
   }
 
+  // ---------- Statistiques (sur ce navigateur) ----------
+  // Chaque partie terminée (hors outils de test) : date, joueurs, gagnant, façon de gagner, points, durée.
+  const Stats = (() => {
+    const CLE = 'statistiques';
+    const MAX = 200;
+    const lire = () => {
+      try {
+        const l = JSON.parse(localStorage.getItem(CLE) || '[]');
+        return Array.isArray(l) ? l.filter((p) => p && Array.isArray(p.noms)) : [];
+      } catch { return []; }
+    };
+    const TYPES = { militaire: 'Militaire', savoir: 'Savoir', civile: 'Points' };
+    const duree = (ms) => `${Math.round(ms / 60e3)} min`;
+    const echapper = (v) => nettoyerNom(String(v ?? ''));
+
+    function noter(s, ms) {
+      const { type, gagnant, scores } = s.fin;
+      const partie = {
+        date: Date.now(), noms: s.joueurs.map((j) => j.nom), gagnant, type,
+        points: scores.map((x) => x.total), duree: Math.round(ms), enLigne: Reseau.enLigne(),
+      };
+      try { localStorage.setItem(CLE, JSON.stringify([...lire(), partie].slice(-MAX))); } catch { /* stockage indisponible */ }
+    }
+
+    function afficher() {
+      const l = lire();
+      const zone = $('#stats-contenu');
+      if (!l.length) {
+        zone.innerHTML = "<p class=\"vide\">Aucune partie terminée pour l'instant.</p>";
+        return;
+      }
+      const parType = (t) => l.filter((p) => p.type === t).length;
+      const moyenne = l.reduce((n, p) => n + (p.duree || 0), 0) / l.length;
+      // Victoires par nom de joueur (les mêmes noms d'une partie à l'autre).
+      const joueurs = new Map();
+      l.forEach((p) => p.noms.forEach((n, i) => {
+        const nom = echapper(n);
+        const j = joueurs.get(nom) || { parties: 0, victoires: 0 };
+        j.parties++;
+        if (p.gagnant === i) j.victoires++;
+        joueurs.set(nom, j);
+      }));
+      const classement = [...joueurs].sort((a, b) => b[1].victoires - a[1].victoires || b[1].parties - a[1].parties).slice(0, 8)
+        .map(([nom, j]) => `<tr><td>${nom}</td><td>${j.victoires} / ${j.parties}</td><td>${Math.round((100 * j.victoires) / j.parties)} %</td></tr>`).join('');
+      const recentes = l.slice(-10).reverse().map((p) => {
+        const g = p.gagnant === null || p.gagnant === undefined ? 'Égalité' : echapper(p.noms[p.gagnant]);
+        return `<tr><td>${new Date(p.date).toLocaleDateString('fr-FR')}</td><td>${echapper(p.noms[0])} – ${echapper(p.noms[1])}</td>
+          <td>${g}</td><td>${TYPES[p.type] || ''}</td><td>${(p.points || []).join(' – ')}</td></tr>`;
+      }).join('');
+      zone.innerHTML = `
+        <div class="stats-chiffres">
+          <div><b>${l.length}</b>parties</div>
+          <div><b>${duree(moyenne)}</b>en moyenne</div>
+          <div><b>${parType('civile')}</b>aux points</div>
+          <div><b>${parType('militaire')}</b>militaires</div>
+          <div><b>${parType('savoir')}</b>par le Savoir</div>
+        </div>
+        <h3>Joueurs</h3>
+        <table class="scores"><tr><th>Nom</th><th>Victoires</th><th></th></tr>${classement}</table>
+        <h3>Dernières parties</h3>
+        <table class="scores"><tr><th>Date</th><th>Joueurs</th><th>Gagnant</th><th>Victoire</th><th>Points</th></tr>${recentes}</table>`;
+    }
+    return { noter, afficher };
+  })();
+
   function modaleFin(s) {
     const { type, gagnant, scores } = s.fin;
     const titre = gagnant === null ? 'Égalité !' : `${s.joueurs[gagnant].nom} l'emporte !`;
     const sous = { militaire: 'Suprématie militaire', savoir: 'Suprématie du Savoir', civile: 'Victoire aux points' }[type];
-    const lignes = [
+    // Les lignes apparaissent l'une après l'autre ; dans chacune, le meilleur des deux ressort.
+    // À égalité de points, la ligne des PV bleus (le départage) s'ajoute avant le total.
+    const rubriques = [
       ['Militaire', 'militaire'], ['Trésor', 'tresor'], ['Monuments', 'monuments'], ['Bâtiments', 'batiments'],
-      ['Guildes', 'guildes'], ['Découvertes', 'decouvertes'], ['Total', 'total'],
-    ].map(([l, k]) => `<tr><td>${l}</td><td>${scores[0][k]}</td><td>${scores[1][k]}</td></tr>`).join('');
+      ['Guildes', 'guildes'], ['Découvertes', 'decouvertes'],
+    ];
+    if (type === 'civile' && scores[0].total === scores[1].total) rubriques.push(['Départage : PV bleus', 'bleus']);
+    rubriques.push(['Total', 'total']);
+    const lignes = rubriques.map(([l, k], i) => {
+      const [a, b] = [scores[0][k], scores[1][k]];
+      const cellule = (v, w) => `<td${v > w ? ' class="mieux"' : ''}>${v}</td>`;
+      return `<tr class="apparait" style="animation-delay:${200 + i * 160}ms"><td>${l}</td>${cellule(a, b)}${cellule(b, a)}</tr>`;
+    }).join('');
     const m = ouvrirModale(`
       <h2>${titre}</h2><p>${sous}</p>
       <table class="scores"><tr><th></th><th>${s.joueurs[0].nom}</th><th>${s.joueurs[1].nom}</th></tr>${lignes}</table>
@@ -484,9 +562,14 @@
     return `${c.total} pièce(s)${detail}`;
   }
 
-  const libelleImpossible = (c) => c.introuvable
-    ? (MOBILE ? 'Ressources introuvables' : "Ressources introuvables chez l'adversaire")
-    : `Trop cher (${c.total} pièces)`;
+  // Ce qui manque : des ressources que personne ne produit (on ne peut pas les acheter), ou des pièces.
+  function libelleImpossible(c) {
+    if (c.introuvable) {
+      const res = Object.entries(c.manque || {}).map(([r, n]) => iconesRes(r, n)).join('');
+      return MOBILE ? `Il manque ${res}` : `Il manque ${res}, que ton adversaire ne produit pas`;
+    }
+    return `Il manque ${piece(c.manqueOr)} (coût : ${c.total} pièces)`;
+  }
 
   function modaleAction(s) {
     const { r, k } = selection;
@@ -559,7 +642,10 @@
   // Toute décision passe par ici : jouée sur ce navigateur, puis envoyée à l'adversaire qui la rejoue.
   function agir(nom, ...args) {
     if (!aMoi(Jeu.etat())) return;
-    if (appliquer(nom, args) !== false) Reseau.envoyer({ t: 'action', nom, args });
+    if (appliquer(nom, args) !== false) {
+      Reseau.envoyer({ t: 'action', nom, args });
+      Sauvegarde.coup(nom, args);
+    }
     render();
   }
 
@@ -573,6 +659,14 @@
   }
 
   const ACTIONS_RESEAU = ['choisirMonument', 'jouer', 'choisirDecouverte', 'choisirPremier', 'choisirCarte'];
+
+  // Action venue de l'adversaire : jouée seulement si c'est bien à lui de décider (un message en double ou
+  // arrivé à contretemps, après une reconnexion par exemple, ne doit pas jouer à notre place).
+  function appliquerAdverse(msg) {
+    const s = Jeu.etat();
+    if (!s || s.phase === 'fin' || acteur(s) !== 1 - Reseau.moi() || !Array.isArray(msg.args)) return;
+    appliquer(msg.nom, msg.args);
+  }
 
   Reseau.surMessage((msg) => {
     if (!msg) return;
@@ -589,7 +683,7 @@
     if (msg.t === 'selection') Table3D.marquer(msg.uid, couleurJoueur(couleursPartie[1 - Reseau.moi()])?.vive);
     if (msg.t === 'action' && ACTIONS_RESEAU.includes(msg.nom)) {
       if (enIntro) return recues.push(msg);
-      appliquer(msg.nom, msg.args);
+      appliquerAdverse(msg);
       render();
     }
     if (msg.t === 'quitte') adversaireParti();
@@ -643,6 +737,60 @@
     ], { duration: 1100, easing: 'ease-out' }).finished.then(() => f.remove());
   }
 
+  // ---------- Sauvegarde automatique (partie sur ce PC) ----------
+  // Le moteur part d'une graine et ne dépend que des coups joués : on garde la graine et la liste des coups, et la
+  // partie se reconstruit à l'identique en les rejouant. Écrite après chaque coup, effacée à la fin de la partie.
+  // Les parties en ligne ne sont pas gardées (il faudrait que l'adversaire revienne en même temps).
+  const Sauvegarde = (() => {
+    const CLE = 'partie-en-cours';
+    const ecrire = () => {
+      if (!sauvegarde) return;
+      sauvegarde.ecoule = debutPartie === null ? sauvegarde.ecoule || 0 : Math.round(performance.now() - debutPartie);
+      try { localStorage.setItem(CLE, JSON.stringify(sauvegarde)); } catch { /* stockage indisponible */ }
+    };
+    return {
+      // Partie à reprendre, ou null (rien de gardé, ou sauvegarde illisible).
+      lire() {
+        try {
+          const l = JSON.parse(localStorage.getItem(CLE) || 'null');
+          const ok = l && Array.isArray(l.noms) && l.noms.length === 2 && Array.isArray(l.coups) && Number.isInteger(l.graine);
+          return ok && l.coups.length ? l : null;
+        } catch { return null; }
+      },
+      // Une partie en ligne laisse en place la partie gardée sur ce PC.
+      commencer(config) {
+        sauvegarde = Reseau.enLigne() ? null : { ...config, coups: [], ecoule: 0 };
+      },
+      coup(nom, args) {
+        if (!sauvegarde) return;
+        sauvegarde.coups.push([nom, ...args]);
+        if (Jeu.etat().phase === 'fin') this.effacer();
+        else ecrire();
+      },
+      // Rejoue les coups gardés ; s'arrête au premier refusé (sauvegarde d'une version plus ancienne du jeu).
+      rejouer(coups) {
+        let n = 0;
+        for (const [nom, ...args] of coups) {
+          if (!ACTIONS_RESEAU.includes(nom) || Jeu[nom](...args) === false) break;
+          n++;
+        }
+        Jeu.etat().evenements.length = 0;
+        if (sauvegarde) {
+          sauvegarde.coups = coups.slice(0, n);
+          ecrire();
+        }
+        return n;
+      },
+      ecrire,
+      effacer() {
+        sauvegarde = null;
+        try { localStorage.removeItem(CLE); } catch { /* stockage indisponible */ }
+      },
+    };
+  })();
+  // Le temps de jeu est gardé quand on ferme la page.
+  addEventListener('pagehide', () => Sauvegarde.ecrire());
+
   // ---------- Debug ----------
 
   // Joue automatiquement une décision : la carte accessible est construite si possible, sinon vendue.
@@ -666,9 +814,11 @@
     const s = Jeu.etat();
     selectionner(null);
     debugUtilise = true;
+    // Les outils de test touchent à la partie hors des règles : elle ne pourrait plus être rejouée.
+    Sauvegarde.effacer();
     if (action === 'victoire') {
       // « Fin de partie » : décompte des points, le gagnant est celui qui en a le plus.
-      if (Jeu.forcerVictoire(type, type === 'civile' ? null : s.courant)) render();
+      if (Jeu.debug.forcerVictoire(type, type === 'civile' ? null : s.courant)) render();
       return;
     }
     if (action === 'or' || action === 'fixerOr') {
@@ -718,13 +868,20 @@
     fermerModale();
     $('#statut').innerHTML = '';
     Table3D.introPreparer();
-    const { noms, couleurs, graine } = config || await choisirPartie();
+    const choisi = config || await choisirPartie();
     if (ici !== partie) return;
+    const { noms, couleurs, reprise } = choisi;
+    const graine = Number.isInteger(choisi.graine) ? choisi.graine : Math.floor(Math.random() * 2 ** 32);
     couleursPartie = couleurs && couleurs.every(couleurJoueur) ? couleurs : ['bleu', 'rouge'];
     // Les noms des joueurs s'écrivent dans le journal à leur couleur.
     couleursPartie.forEach((c, i) => document.documentElement.style.setProperty(`--joueur-${i}`, couleurJoueur(c).vive));
     const s = Jeu.nouvellePartie(noms, graine);
     s.evenements.length = 0;
+    Sauvegarde.commencer({ noms, couleurs: couleursPartie, graine });
+    if (reprise) {
+      if (sauvegarde) sauvegarde.ecoule = reprise.ecoule || 0;
+      Sauvegarde.rejouer(reprise.coups);
+    }
     // En ligne, chacun est assis de son côté de la table dès l'animation de début.
     const cote = Reseau.enLigne() ? Reseau.moi() : 0;
     Table3D.asseoir(cote);
@@ -739,19 +896,19 @@
     await Table3D.introBandeaux(noms);
     await Table3D.introTapis(couleursPartie.map((c) => couleurJoueur(c).tapis));
     await Table3D.introDetails(s, cote);
-    await annoncer(s.joueurs[s.courant].nom);
+    await annoncer(s.joueurs[acteur(s)].nom, reprise ? 'reprend' : 'commence');
     if (ici !== partie) return;
     enIntro = false;
     document.body.classList.remove('intro');
     // Les chandelles fondent pendant la partie : en 1,2 fois sa durée moyenne, elles sont consumées.
-    debutPartie = performance.now();
+    debutPartie = performance.now() - (reprise ? reprise.ecoule || 0 : 0);
     Table3D.allumerBougies(dureeMoyenne() * 1.2);
     Table3D.verrouiller(false);
     // Sur téléphone, on joue d'abord dans le marché : les cartes y sont assez grandes pour le doigt.
     montrerVue(MOBILE ? Table3D.vue('centre') : 'globale');
     if (MOBILE) setTimeout(() => { if (ici === partie) document.body.classList.add('aide-vue'); }, 9000);
     // L'adversaire a pu jouer pendant notre animation de début : ses actions sont rejouées maintenant.
-    recues.splice(0).forEach((msg) => appliquer(msg.nom, msg.args));
+    recues.splice(0).forEach(appliquerAdverse);
     render();
   }
 
@@ -791,10 +948,12 @@
     $('#bandeau-reseau').hidden = true;
     return new Promise((fini) => {
       const menu = (message = '') => {
+        const garde = Sauvegarde.lire();
         const m = ouvrirModale(`
           <h2>Nouvelle partie</h2>
           ${message ? `<p class="en-ligne-etat erreur">${message}</p>` : ''}
           <div class="choix-liste colonne">
+            ${garde ? `<button class="tuile" data-mode="reprendre"><b>Reprendre la partie</b><span>${nettoyerNom(String(garde.noms[0]))} contre ${nettoyerNom(String(garde.noms[1]))}, là où elle s'était arrêtée.</span></button>` : ''}
             <button class="tuile" data-mode="local"><b>${MOBILE ? 'Sur ce téléphone' : 'Sur ce PC'}</b><span>Deux joueurs sur le même écran, chacun son tour.</span></button>
             <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
             <button class="tuile" data-mode="rejoindre"><b>Rejoindre une partie</b><span>Saisis le code que ton adversaire t'a envoyé.</span></button>
@@ -803,7 +962,12 @@
         Reseau.preparer();
         m.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
           const mode = b.dataset.mode;
-          if (mode === 'local') {
+          if (mode === 'reprendre') {
+            Reseau.quitter();
+            fermerModale();
+            const g = Sauvegarde.lire();
+            fini({ noms: g.noms.map((n) => nettoyerNom(String(n)) || 'Joueur'), couleurs: g.couleurs, graine: g.graine, reprise: g });
+          } else if (mode === 'local') {
             Reseau.quitter();
             fermerModale();
             livreDesNoms().then(fini);
@@ -1162,9 +1326,10 @@
   // Fin d'une animation CSS, ou au pire de sa durée : page en arrière-plan, le navigateur peut la geler.
   const finAnimation = (anim) => Promise.race([anim.finished, attendre(anim.effect.getTiming().duration + 100)]);
 
-  async function annoncer(nom) {
-    const a = elem('<div class="annonce"><span class="annonce-nom"></span><span class="annonce-mot">commence</span></div>');
+  async function annoncer(nom, mot = 'commence') {
+    const a = elem('<div class="annonce"><span class="annonce-nom"></span><span class="annonce-mot"></span></div>');
     $('.annonce-nom', a).textContent = nom;
+    $('.annonce-mot', a).textContent = mot;
     document.body.append(a);
     await finAnimation(a.animate([
       { opacity: 0, transform: 'translate(-50%, -50%) scale(.6)', filter: 'blur(8px)' },
@@ -1221,6 +1386,12 @@
   ['#biblio-prec', '#biblio-suiv'].forEach((s) => $(s).addEventListener('click', (e) => Biblio.ouvrir(e.currentTarget.dataset.livre)));
   $('#biblio-pages').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => Biblio.tourner(Number(b.dataset.sens))));
 
+  $('#btn-stats').addEventListener('click', () => {
+    Stats.afficher();
+    const d = $('#stats');
+    d.showModal();
+    d.scrollTop = 0;
+  });
   $('#btn-regles').addEventListener('click', () => {
     const d = $('#regles');
     d.showModal();
@@ -1319,6 +1490,7 @@
   fleche.addEventListener('click', () => replierJournal(!document.body.classList.contains('journal-ferme')));
   $('#btn-nouvelle').addEventListener('click', () => {
     if (!confirm(Reseau.enLigne() ? 'Quitter la partie en ligne ?' : 'Abandonner la partie en cours ?')) return;
+    if (!Reseau.enLigne()) Sauvegarde.effacer();
     Reseau.envoyer({ t: 'quitte' });
     Reseau.quitter();
     deconnexion = null;

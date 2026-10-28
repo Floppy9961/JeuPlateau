@@ -6,7 +6,8 @@
 // Chaque objet (carte, tuile) garde une position cible ; il y glisse tout seul, ce qui anime les déplacements.
 const Table3D = (() => {
   const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-  const CARTE = { l: 0.64, p: 0.9, e: 0.014 };
+  // Une carte : 6,4 × 9 cm, 3 mm d'épaisseur (carton épais), coins arrondis comme ceux de son image.
+  const CARTE = { l: 0.64, p: 0.9, e: 0.03, r: 0.05 };
   const PAS_X = 0.74;
   const PAS_RANGEE = 0.55;   // écart entre deux rangées de la pyramide : les cartes se chevauchent
   const CASE = 0.22;
@@ -1097,59 +1098,147 @@ const Table3D = (() => {
     });
   }
 
+  // Dos des cartes : cuir teint selon l'Âge (brun, bleu nuit, bordeaux), qu'on reconnaît d'un coup d'œil dans
+  // les rangées cachées du marché ; grain du cuir, double cadre de métal, treillis clouté, couronne de laurier
+  // autour du sceau, et le nom du jeu en haut et en bas.
+  const CUIR_DOS = {
+    1: ['#5a3a22', '#2c1b0f'],
+    2: ['#283a52', '#111a28'],
+    3: ['#5e1d26', '#2a0a10'],
+  };
+
   function texDos(age) {
     const cle = 'dos|' + age;
     if (cacheTex.has(cle)) return cacheTex.get(cle);
     const [cv, ctx] = toileCarte();
     const st = AGE_STYLE[age];
+    const [clair, fonce] = CUIR_DOS[age];
+    const cx = CW / 2;
+    const cy = CH / 2;
 
-    const fond = ctx.createLinearGradient(0, 0, 0, CH);
-    fond.addColorStop(0, '#3b2d20');
-    fond.addColorStop(1, '#1f1710');
+    // Cuir : dégradé depuis le centre, puis un grain fin (hasard fixe : le même dos à chaque chargement).
+    const fond = ctx.createRadialGradient(cx, cy * 0.9, 20, cx, cy, CH * 0.62);
+    fond.addColorStop(0, clair);
+    fond.addColorStop(1, fonce);
     ctx.fillStyle = fond;
     ctx.beginPath(); ctx.roundRect(0, 0, CW, CH, 16); ctx.fill();
-    for (let i = 0; i < st.lignes; i++) {
-      ctx.strokeStyle = degradeMetal(ctx, st, 0, 0, CW, CH);
-      ctx.lineWidth = i === 0 ? 2.2 : 1;
-      const m = 4 + i * 3;
-      ctx.beginPath(); ctx.roundRect(m, m, CW - 2 * m, CH - 2 * m, 13 - i * 2); ctx.stroke();
-    }
-    // Treillis
     ctx.save();
-    ctx.beginPath(); ctx.roundRect(14, 14, CW - 28, CH - 28, 9); ctx.clip();
-    ctx.strokeStyle = rgba(st.metal, 0.16);
-    ctx.lineWidth = 1;
-    for (let i = -CH; i < CW + CH; i += 20) { ligne(ctx, i, 0, i + CH, CH); ligne(ctx, i, 0, i - CH, CH); }
+    ctx.clip();
+    let g = 12345 + age;
+    const alea = () => ((g = (g * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = alea() < 0.5 ? 'rgba(0,0,0,.13)' : 'rgba(255,240,210,.05)';
+      ctx.fillRect(alea() * CW, alea() * CH, 1 + alea() * 1.6, 1 + alea() * 1.6);
+    }
+    // Usure : les bords sont plus sombres.
+    const ombre = ctx.createRadialGradient(cx, cy, CH * 0.3, cx, cy, CH * 0.7);
+    ombre.addColorStop(0, 'rgba(0,0,0,0)');
+    ombre.addColorStop(1, 'rgba(0,0,0,.45)');
+    ctx.fillStyle = ombre;
+    ctx.fillRect(0, 0, CW, CH);
     ctx.restore();
+
+    // Cadres de métal : un trait fort, puis un ou deux filets selon l'Âge.
+    for (let i = 0; i <= st.lignes; i++) {
+      ctx.strokeStyle = degradeMetal(ctx, st, 0, 0, CW, CH);
+      ctx.lineWidth = i === 0 ? 3 : 1;
+      const m = 6 + i * 4;
+      ctx.beginPath(); ctx.roundRect(m, m, CW - 2 * m, CH - 2 * m, Math.max(4, 12 - i * 2)); ctx.stroke();
+    }
+
+    // Treillis en losanges, clouté à chaque croisement, gaufré dans le cuir (un trait sombre, un reflet décalé).
+    const bord = 22 + st.lignes * 4;
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(bord, bord + 22, CW - 2 * bord, CH - 2 * bord - 44, 6); ctx.clip();
+    const pas = 24;
+    for (const [coul, dx] of [['rgba(0,0,0,.35)', 0], [rgba(st.clair, 0.14), 1]]) {
+      ctx.strokeStyle = coul;
+      ctx.lineWidth = 1;
+      for (let i = -CH; i < CW + CH; i += pas) {
+        ligne(ctx, i + dx, 0, i + CH + dx, CH);
+        ligne(ctx, i + dx, 0, i - CH + dx, CH);
+      }
+    }
+    ctx.fillStyle = rgba(st.clair, 0.55);
+    for (let y = 0; y <= CH; y += pas / 2) {
+      for (let x = ((y / (pas / 2)) % 2) * (pas / 2); x <= CW; x += pas) {
+        ctx.beginPath(); ctx.arc(x, y, 1.3, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Le nom du jeu, en petites capitales dorées, en haut et en bas (à l'endroit des deux côtés).
+    ctx.fillStyle = degradeMetal(ctx, st, 0, 0, CW, 0);
+    ctx.font = `bold 13px ${SERIF}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const titre = 'C I T É S   R I V A L E S';
+    ctx.fillText(titre, cx, bord + 9);
+    ctx.save();
+    ctx.translate(cx, CH - bord - 9);
+    ctx.rotate(Math.PI);
+    ctx.fillText(titre, 0, 0);
+    ctx.restore();
+
     if (age >= 2) {
-      [[20, 20, 1, 1], [CW - 20, 20, -1, 1], [20, CH - 20, 1, -1], [CW - 20, CH - 20, -1, -1]]
+      [[24, 24, 1, 1], [CW - 24, 24, -1, 1], [24, CH - 24, 1, -1], [CW - 24, CH - 24, -1, -1]]
         .forEach(([x, y, sx, sy]) => ornementCoin(ctx, x, y, sx, sy, st, age));
     }
-    // Rayons dorés autour du sceau à l'Âge III
+
+    // Rayons derrière le sceau (Âge III), puis couronne de laurier.
     if (age === 3) {
-      ctx.fillStyle = rgba(st.clair, 0.35);
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
+      ctx.fillStyle = rgba(st.clair, 0.3);
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
         ctx.beginPath();
-        ctx.moveTo(128 + Math.cos(a - 0.08) * 54, 180 + Math.sin(a - 0.08) * 54);
-        ctx.lineTo(128 + Math.cos(a) * 86, 180 + Math.sin(a) * 86);
-        ctx.lineTo(128 + Math.cos(a + 0.08) * 54, 180 + Math.sin(a + 0.08) * 54);
+        ctx.moveTo(cx + Math.cos(a - 0.05) * 60, cy + Math.sin(a - 0.05) * 60);
+        ctx.lineTo(cx + Math.cos(a) * 98, cy + Math.sin(a) * 98);
+        ctx.lineTo(cx + Math.cos(a + 0.05) * 60, cy + Math.sin(a + 0.05) * 60);
         ctx.fill();
       }
     }
-    // Sceau central
-    ctx.fillStyle = degradeMetal(ctx, st, 80, 132, 176, 228);
-    ctx.beginPath(); ctx.arc(128, 180, 50, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#2a2017';
-    ctx.beginPath(); ctx.arc(128, 180, 41, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = rgba(st.metal, 0.8);
+    const R = 64;
+    [-1, 1].forEach((cote) => {
+      for (let i = 0; i < 9; i++) {
+        // De bas en haut, de chaque côté : les feuilles suivent le cercle et s'en écartent un peu.
+        const a = Math.PI / 2 + cote * (0.35 + i * 0.27);
+        const x = cx + Math.cos(a) * R;
+        const y = cy + Math.sin(a) * R;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(a + (cote > 0 ? Math.PI / 2 : -Math.PI / 2) + cote * 0.5);
+        ctx.fillStyle = degradeMetal(ctx, st, -8, -4, 8, 4);
+        ctx.beginPath(); ctx.ellipse(0, 0, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = rgba(st.fonce, 0.8);
+        ctx.lineWidth = 0.8;
+        ligne(ctx, -9, 0, 9, 0);
+        ctx.restore();
+      }
+    });
+
+    // Sceau central, en relief : ombre portée, disque de métal, creux, Âge en chiffres romains.
+    ctx.fillStyle = 'rgba(0,0,0,.45)';
+    ctx.beginPath(); ctx.arc(cx + 2, cy + 3, 50, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = degradeMetal(ctx, st, cx - 48, cy - 48, cx + 48, cy + 48);
+    ctx.beginPath(); ctx.arc(cx, cy, 50, 0, Math.PI * 2); ctx.fill();
+    const creux = ctx.createRadialGradient(cx - 10, cy - 12, 4, cx, cy, 42);
+    creux.addColorStop(0, '#3a2c1f');
+    creux.addColorStop(1, '#17100a');
+    ctx.fillStyle = creux;
+    ctx.beginPath(); ctx.arc(cx, cy, 41, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = rgba(st.clair, 0.7);
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(128, 180, 36, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = st.clair;
+    ctx.beginPath(); ctx.arc(cx, cy, 36, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      ligne(ctx, cx + Math.cos(a) * 43, cy + Math.sin(a) * 43, cx + Math.cos(a) * 48, cy + Math.sin(a) * 48);
+    }
     ctx.font = `bold 40px ${SERIF}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(['', 'I', 'II', 'III'][age], 128, 183);
+    const chiffre = ['', 'I', 'II', 'III'][age];
+    ctx.fillStyle = 'rgba(0,0,0,.6)';
+    ctx.fillText(chiffre, cx + 1.5, cy + 4.5);
+    ctx.fillStyle = degradeMetal(ctx, st, cx - 20, cy - 20, cx + 20, cy + 20);
+    ctx.fillText(chiffre, cx, cy + 3);
 
     const t = texture(cv);
     cacheTex.set(cle, t);
@@ -1596,8 +1685,72 @@ const Table3D = (() => {
 
   // ---------- Construction de la scène ----------
 
-  const matBordCarte = () => new THREE.MeshStandardMaterial({ color: 0xe8dcc2, roughness: 0.9 });
+  // Tranche de la carte : carton crème, deux feuilles collées sur une âme plus sombre (une ligne au milieu).
+  let texTrancheCarte = null;
+  function matBordCarte() {
+    if (!texTrancheCarte) {
+      const [cv, ctx] = toile(4, 32);
+      const g = ctx.createLinearGradient(0, 0, 0, 32);
+      [[0, '#f4ead3'], [0.38, '#e3d4b2'], [0.46, '#8a7556'], [0.54, '#8a7556'], [0.62, '#e3d4b2'], [1, '#f4ead3']]
+        .forEach(([k, c]) => g.addColorStop(k, c));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 4, 32);
+      texTrancheCarte = new THREE.CanvasTexture(cv);
+    }
+    return new THREE.MeshStandardMaterial({ map: texTrancheCarte, roughness: 0.92 });
+  }
   let geoCarte, geoHalo, matHalo;
+
+  // Volume d'une carte : rectangle à coins arrondis, extrudé, aux arêtes légèrement biseautées (elles accrochent
+  // la lumière). Groupes de matériaux : face (dessus, +y), dos (dessous) et tranche, aux indices demandés ;
+  // les images de la face et du dos couvrent la carte entière, comme sur une boîte. versZ : face tournée vers +z.
+  function geometrieCarte(l, p, e, { face = 2, dos = 3, bord = 0, versZ = false } = {}) {
+    const b = Math.min(0.006, e * 0.3);
+    const forme = rectArrondi(new THREE.Shape(), l / 2 - b, p / 2 - b, CARTE.r - b);
+    const brut = new THREE.ExtrudeGeometry(forme, {
+      depth: e - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 5,
+    });
+    brut.translate(0, 0, -(e - 2 * b) / 2);
+    brut.rotateX(-Math.PI / 2);   // l'extrusion (z) devient l'épaisseur (y)
+    const pos = brut.attributes.position.array;
+    const nor = brut.attributes.normal.array;
+    // Triangles rangés par matériau (un groupe doit être d'un seul tenant) ; les UV sont recalculés.
+    const tris = { face: [], dos: [], bord: [] };
+    for (let t = 0; t < pos.length / 9; t++) {
+      const ys = [1, 4, 7].map((i) => pos[t * 9 + i]);
+      const sorte = ys.every((y) => y > e / 2 - 1e-5) ? 'face' : ys.every((y) => y < -e / 2 + 1e-5) ? 'dos' : 'bord';
+      tris[sorte].push(t);
+    }
+    const P = [];
+    const N = [];
+    const U = [];
+    const g = new THREE.BufferGeometry();
+    let debut = 0;
+    [['face', face], ['dos', dos], ['bord', bord]].forEach(([sorte, indice]) => {
+      tris[sorte].forEach((t) => {
+        for (let k = 0; k < 3; k++) {
+          const i = t * 9 + k * 3;
+          const [x, y, z] = [pos[i], pos[i + 1], pos[i + 2]];
+          P.push(x, y, z);
+          N.push(nor[i], nor[i + 1], nor[i + 2]);
+          if (sorte === 'face') U.push(x / l + 0.5, 0.5 - z / p);
+          else if (sorte === 'dos') U.push(x / l + 0.5, 0.5 + z / p);
+          else U.push(0.5, (y + e / 2) / e);
+        }
+      });
+      const n = tris[sorte].length * 3;
+      g.addGroup(debut, n, indice);
+      debut += n;
+    });
+    brut.dispose();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    if (versZ) g.rotateX(Math.PI / 2);
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    return g;
+  }
 
   function init(el, options = {}) {
     conteneur = el;
@@ -1654,7 +1807,7 @@ const Table3D = (() => {
     contre.position.set(-6, 5, -8);
     scene.add(contre);
 
-    geoCarte = new THREE.BoxGeometry(CARTE.l, CARTE.e, CARTE.p);
+    geoCarte = geometrieCarte(CARTE.l, CARTE.p, CARTE.e);
     // Liseré fin et discret autour des cartes jouables (un cadre, pas une plaque lumineuse).
     geoHalo = new THREE.ShapeGeometry(anneau([CARTE.l / 2 + 0.035, CARTE.p / 2 + 0.035, 0.05], [CARTE.l / 2 + 0.008, CARTE.p / 2 + 0.008, 0.025]), 4);
     matHalo = new THREE.MeshBasicMaterial({ color: 0xf2d27a, transparent: true, opacity: 0.6, depthWrite: false });
@@ -2595,7 +2748,8 @@ const Table3D = (() => {
   // si la caméra recule au-delà (écran en hauteur), ils s'effacent au lieu de masquer la table.
 
   const TABLE = { l: 24, p: 19, e: 0.6 };
-  const Y_SOL = -12;
+  // Le sol, sous le dessus de la table : 78 cm, la hauteur d'une vraie table (le casque cale ce sol sur le vrai).
+  const Y_SOL = -7.8;
   const SALLE = { x: 34, z: 30, h: 40 };
   const H_LAMBRIS = 13;
 
@@ -3068,8 +3222,10 @@ const Table3D = (() => {
     const ceinture = objet(new THREE.BoxGeometry(TABLE.l - 2.4, 1.6, TABLE.p - 2.4), matFlanc, 0, sousPlateau - 0.8, 0);
     scene.add(ceinture);
     const h = sousPlateau - Y_SOL;
+    // Profil tourné dessiné pour un pied de 11 unités, ramené à la hauteur réelle.
+    const k = h / 11;
     const profil = [[0, 0], [0.95, 0], [0.95, 0.7], [0.7, 1], [0.62, 2.4], [0.9, 3.1], [0.9, 3.5], [0.6, 4.1], [0.52, 6.6],
-      [0.82, 7.4], [0.82, 7.8], [0.62, 8.3], [0.66, h - 1.9], [0.88, h - 1.6], [0.88, h], [0, h]];
+      [0.82, 7.4], [0.82, 7.8], [0.62, 8.3], [0.66, 9.1], [0.88, 9.4], [0.88, 11], [0, 11]].map(([r, y]) => [r, y * k]);
     const geoPied = tour(profil, 20);
     const [px, pz] = [TABLE.l / 2 - 1.6, TABLE.p / 2 - 1.6];
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => scene.add(objet(geoPied, matFlanc, sx * px, Y_SOL, sz * pz)));
@@ -6141,7 +6297,8 @@ const Table3D = (() => {
     const [co, si] = [Math.cos(en.actuel.rotY), Math.sin(en.actuel.rotY)];
     const lx = dx * co - dz * si;
     const lz = dx * si + dz * co;
-    if (Math.abs(lx) > (b.max.x - b.min.x) / 2 + 0.02 || Math.abs(lz) > (b.max.z - b.min.z) / 2 + 0.02) return null;
+    // Marge de 4 cm autour de la carte (moins que l'écart entre deux cartes voisines) : le laser tremble un peu.
+    if (Math.abs(lx) > (b.max.x - b.min.x) / 2 + 0.04 || Math.abs(lz) > (b.max.z - b.min.z) / 2 + 0.04) return null;
     return { e: en, point: pRepos.clone(), distance: dist };
   }
 
@@ -6801,6 +6958,10 @@ const Table3D = (() => {
   const apiVR = {
     brancher(h) { vr = h; },
     contexte: () => ({ renderer, scene, camera }),
+    Y_SOL,
+    // Volume de la copie d'une carte tenue en main (face vers +z), et sa tranche.
+    geometrieCarte: (l, p, opts) => geometrieCarte(l, p, CARTE.e, opts),
+    matBordCarte,
     modeVR,
     statiques,
     assis: () => assis,

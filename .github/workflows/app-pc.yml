@@ -4,11 +4,22 @@ name: Application PC
 
 on:
   push:
-    paths: ['jeu/**', 'app/**', '.github/workflows/app-pc.yml']
+    paths: ['jeu/**', 'app/**', 'outils/tester-moteur.js', '.github/workflows/app-pc.yml']
   workflow_dispatch:
 
 jobs:
+  # Les règles d'abord : si un test du moteur échoue, l'application n'est pas construite.
+  tester:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node outils/tester-moteur.js
+
   construire:
+    needs: tester
     strategy:
       fail-fast: false
       matrix:
