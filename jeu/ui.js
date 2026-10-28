@@ -11,6 +11,7 @@
   let selection = null; // { r, k } : carte du marché choisie
   let manche = null;      // choix des monuments : la manche affichée (s.draft.manche)
   let pauseManche = null; // minuteur : la manche terminée reste affichée
+  let mancheAffichee = null; // manche dont la fenêtre est ouverte (mise à jour sur place)
   let vue = null; // joueur assis côté caméra
   let enIntro = false; // animation de début de partie : aucune interaction avec le jeu
   let partie = 0; // numéro de la partie en cours : une animation d'une partie abandonnée ne touche pas à la suivante
@@ -252,6 +253,7 @@
   // ---------- Fenêtres de choix ----------
 
   function ouvrirModale(html) {
+    mancheAffichee = null;
     const m = $('#modale');
     m.innerHTML = `<div class="boite">${html}</div>`;
     m.hidden = false;
@@ -259,6 +261,7 @@
   }
 
   function fermerModale() {
+    mancheAffichee = null;
     $('#modale').hidden = true;
     $('#modale').innerHTML = '';
   }
@@ -330,23 +333,39 @@
       texte = `Manche ${s.draft.pioche.length ? 1 : 2} sur 2 — le dernier monument de la manche revient
         à ${s.joueurs[Jeu.ORDRE_DRAFT[s.draft.pos + s.draft.offre.length - 1]].nom}.`;
     }
-    const m = ouvrirModale(`
-      <h2>${titre}</h2>
-      <p>${texte}</p>
-      <div class="choix-liste">${defs.map((d) => {
-        const ji = proprio(s, d);
-        const i = s.draft.offre.findIndex(memeMonument(d));
-        const nom = ji >= 0 ? `<span class="proprio" style="--c: ${couleurJoueur(couleursPartie[ji])?.vive || 'var(--accent)'}">${s.joueurs[ji].nom}</span>` : '';
-        return `
-        <div class="emplacement">${nom}
-          <button class="tuile${ji >= 0 ? ' pris' : ''}" data-i="${i}" ${ji >= 0 || finie ? 'disabled' : ''}>
-            ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e) => etapeHTML(e)).join('')}
-          </button>
-        </div>`;
-      }).join('')}
-      </div>`);
-    if (finie) return;
-    m.querySelectorAll('.tuile:not(.pris)').forEach((b) => b.addEventListener('click', () => agir('choisirMonument', +b.dataset.i)));
+    // La fenêtre de cette manche est déjà ouverte : elle reste en place, seuls le titre et les monuments pris changent.
+    let boite = $('#modale:not([hidden]) .boite');
+    if (!boite || mancheAffichee !== defs) {
+      ouvrirModale(`
+        <h2></h2>
+        <p></p>
+        <div class="choix-liste">${defs.map((d) => `
+          <div class="emplacement">
+            <button class="tuile">
+              ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e) => etapeHTML(e)).join('')}
+            </button>
+          </div>`).join('')}
+        </div>`);
+      boite = $('#modale .boite');
+      mancheAffichee = defs;
+      boite.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
+        if (!b.classList.contains('pris')) agir('choisirMonument', +b.dataset.i);
+      }));
+    }
+    $('h2', boite).textContent = titre;
+    $('p', boite).innerHTML = texte;
+    boite.querySelectorAll('p.attente').forEach((p) => p.remove());
+    boite.querySelectorAll('.emplacement').forEach((e, k) => {
+      const d = defs[k];
+      const ji = proprio(s, d);
+      const b = $('.tuile', e);
+      b.dataset.i = s.draft.offre.findIndex(memeMonument(d));
+      b.classList.toggle('pris', ji >= 0);
+      b.disabled = ji >= 0 || finie;
+      if (ji >= 0 && !$('.proprio', e)) {
+        e.prepend(elem(`<span class="proprio" style="--c: ${couleurJoueur(couleursPartie[ji])?.vive || 'var(--accent)'}">${s.joueurs[ji].nom}</span>`));
+      }
+    });
   }
 
   function modaleDecouverte(s) {

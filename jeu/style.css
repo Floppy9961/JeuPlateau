@@ -497,10 +497,11 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
 .tuile:hover { transform: translateY(-3px); }
 .emplacement { position: relative; display: flex; }
 /* Monument déjà pris : grisé, avec le nom de qui l'a au-dessus, à sa couleur. */
-.tuile.pris { filter: grayscale(1); opacity: .35; }
+.tuile.pris { filter: grayscale(1); opacity: .35; transition: filter .3s, opacity .3s; }
 .tuile.pris:hover { transform: none; }
 .proprio {
   position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  animation: proprio .3s cubic-bezier(.3, 1.5, .5, 1);
   max-width: 90%; padding: 4px 12px; border-radius: 999px;
   background: var(--c); color: #fff; font-weight: 800; font-size: 15px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -644,6 +645,7 @@ body.biblio #modale { visibility: hidden; }
 }
 @keyframes fondu { from { opacity: 0; } }
 @keyframes monte { from { transform: translateY(20px); opacity: 0; } }
+@keyframes proprio { from { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } }
 
 /* ---------- Petits écrans : le journal devient un panneau à ouvrir ---------- */
 
