@@ -600,6 +600,9 @@
     if (ici !== partie) return;
     const s = Jeu.nouvellePartie(noms, graine);
     s.evenements.length = 0;
+    // En ligne, chacun est assis de son côté de la table dès l'animation de début.
+    const cote = Reseau.enLigne() ? Reseau.moi() : 0;
+    Table3D.asseoir(cote);
     // Le panneau de test n'existe que pour la partie « tic » contre « tac », sur un seul écran.
     const testeurs = !Reseau.enLigne() && noms[0].toLowerCase() === 'tic' && noms[1].toLowerCase() === 'tac';
     $('#btn-debug').hidden = !testeurs;
@@ -609,7 +612,7 @@
     await Table3D.introPlateau();
     await Table3D.introBandeaux(noms);
     await Table3D.introTapis();
-    await Table3D.introDetails(s);
+    await Table3D.introDetails(s, cote);
     await annoncer(s.joueurs[s.courant].nom);
     if (ici !== partie) return;
     enIntro = false;
@@ -653,66 +656,96 @@
 
       const formulaire = (mode) => {
         const creer = mode === 'creer';
+        // La liaison s'ouvre tout de suite, pendant que le joueur écrit son nom.
+        Reseau.preparer(mode);
         const m = ouvrirModale(`
           <h2>${creer ? 'Créer une partie en ligne' : 'Rejoindre une partie'}</h2>
           <form class="en-ligne">
+            ${creer ? `<div class="en-ligne-code" role="status"><span class="attente">Création du code…</span></div>` : ''}
             <label>Ton nom <input name="nom" type="text" maxlength="16" spellcheck="false" autocomplete="off" required></label>
             ${creer ? '' : `<label>Code de la partie <input name="code" class="code" type="text" maxlength="${Reseau.LONGUEUR_CODE}" spellcheck="false" autocomplete="off" required></label>`}
             <p class="en-ligne-etat" role="status"></p>
             <div class="boutons">
               <button type="button" data-retour>Retour</button>
-              <button type="submit">${creer ? 'Créer' : 'Rejoindre'}</button>
+              <button type="submit">${creer ? 'Prêt' : 'Rejoindre'}</button>
             </div>
           </form>`);
         const form = $('form', m);
         const etat = $('.en-ligne-etat', m);
         const valider = $('[type="submit"]', m);
+        let actif = true;   // le formulaire est encore à l'écran
         try { form.nom.value = localStorage.getItem('nom-en-ligne') || ''; } catch { /* stockage indisponible */ }
         (form.nom.value ? form.code || form.nom : form.nom).focus();
-        $('[data-retour]', m).addEventListener('click', () => { attenteDebut = null; Reseau.quitter(); menu(); });
+        $('[data-retour]', m).addEventListener('click', () => { actif = false; attenteDebut = null; Reseau.quitter(); menu(); });
+
+        const verrouiller = (oui) => {
+          form.querySelectorAll('input').forEach((i) => { i.disabled = oui; });
+          valider.disabled = oui;
+        };
+        const echec = (err) => {
+          if (!actif) return;
+          attenteDebut = null;
+          etat.classList.add('erreur');
+          etat.textContent = err.message;
+          verrouiller(false);
+        };
+
+        // Hôte : le code s'affiche dès qu'il est réservé ; la partie part quand son nom est validé et que l'adversaire est là.
+        let nomHote = null;
+        let nomInvite = null;
+        const lancer = () => {
+          if (!actif || nomHote === null || nomInvite === null) return;
+          actif = false;
+          const noms = [nomHote, nettoyerNom(String(nomInvite)) || 'Joueur 2'];
+          const graine = Math.floor(Math.random() * 2 ** 32);
+          Reseau.envoyer({ t: 'debut', noms, graine });
+          fermerModale();
+          fini({ noms, graine });
+        };
+        if (creer) {
+          Reseau.creer((nom) => {
+            nomInvite = nom || '';
+            if (nomHote === null) etat.textContent = `${nettoyerNom(String(nomInvite)) || 'Ton adversaire'} est arrivé : valide ton nom !`;
+            lancer();
+          }).then((code) => {
+            if (!actif) return;
+            const zone = $('.en-ligne-code', m);
+            zone.innerHTML = `Envoie ce code à ton adversaire :
+              <span class="code-partie">${code}</span>
+              <button type="button" data-copier>Copier le code</button>`;
+            $('[data-copier]', m).addEventListener('click', (ev) => {
+              navigator.clipboard?.writeText(code).then(() => { ev.target.textContent = 'Copié !'; }, () => {});
+            });
+          }, (err) => {
+            if (!actif) return;
+            $('.en-ligne-code', m).innerHTML = `<span class="erreur">${err.message}</span>`;
+          });
+        }
 
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           const nom = nettoyerNom(form.nom.value);
           if (!nom) return form.nom.focus();
           try { localStorage.setItem('nom-en-ligne', nom); } catch { /* stockage indisponible */ }
-          form.querySelectorAll('input').forEach((i) => { i.disabled = true; });
-          valider.disabled = true;
+          verrouiller(true);
           etat.classList.remove('erreur');
+          if (creer) {
+            nomHote = nom;
+            etat.innerHTML = '<span class="attente">En attente de ton adversaire…</span>';
+            return lancer();
+          }
           etat.textContent = 'Connexion…';
-          try {
-            if (creer) {
-              const code = await Reseau.creer((nomInvite) => {
-                const noms = [nom, nettoyerNom(String(nomInvite || '')) || 'Joueur 2'];
-                const graine = Math.floor(Math.random() * 2 ** 32);
-                Reseau.envoyer({ t: 'debut', noms, graine });
-                fermerModale();
-                fini({ noms, graine });
-              });
-              etat.innerHTML = `Envoie ce code à ton adversaire :
-                <span class="code-partie">${code}</span>
-                <button type="button" data-copier>Copier le code</button>
-                <span class="attente">En attente de ton adversaire…</span>`;
-              $('[data-copier]', m).addEventListener('click', (ev) => {
-                navigator.clipboard?.writeText(code).then(() => { ev.target.textContent = 'Copié !'; }, () => {});
-              });
-            } else {
-              const code = Reseau.normaliser(form.code.value);
-              attenteDebut = (msg) => {
-                attenteDebut = null;
-                fermerModale();
-                fini({ noms: msg.noms, graine: msg.graine });
-              };
-              await Reseau.rejoindre(code, nom);
-              etat.textContent = 'Connecté ! La partie va commencer…';
-            }
-          } catch (err) {
+          attenteDebut = (msg) => {
             attenteDebut = null;
-            Reseau.quitter();
-            etat.classList.add('erreur');
-            etat.textContent = err.message;
-            form.querySelectorAll('input').forEach((i) => { i.disabled = false; });
-            valider.disabled = false;
+            actif = false;
+            fermerModale();
+            fini({ noms: msg.noms, graine: msg.graine });
+          };
+          try {
+            await Reseau.rejoindre(form.code.value, nom);
+            if (actif) etat.textContent = 'Connecté ! La partie commence dès que ton adversaire est prêt…';
+          } catch (err) {
+            echec(err);
           }
         });
       };
@@ -837,20 +870,23 @@
   const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // « <nom> COMMENCE » en grand au milieu de l'écran.
+  // Fin d'une animation CSS, ou au pire de sa durée : page en arrière-plan, le navigateur peut la geler.
+  const finAnimation = (anim) => Promise.race([anim.finished, attendre(anim.effect.getTiming().duration + 100)]);
+
   async function annoncer(nom) {
     const a = elem('<div class="annonce"><span class="annonce-nom"></span><span class="annonce-mot">commence</span></div>');
     $('.annonce-nom', a).textContent = nom;
     document.body.append(a);
-    await a.animate([
+    await finAnimation(a.animate([
       { opacity: 0, transform: 'translate(-50%, -50%) scale(.6)', filter: 'blur(8px)' },
       { opacity: 1, transform: 'translate(-50%, -50%) scale(1.06)', filter: 'blur(0)', offset: 0.6 },
       { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', filter: 'blur(0)' },
-    ], { duration: 650, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'forwards' }).finished;
+    ], { duration: 650, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'forwards' }));
     await attendre(1300);
-    await a.animate([
+    await finAnimation(a.animate([
       { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
       { opacity: 0, transform: 'translate(-50%, -60%) scale(1.08)' },
-    ], { duration: 500, easing: 'ease-in', fill: 'forwards' }).finished;
+    ], { duration: 500, easing: 'ease-in', fill: 'forwards' }));
     a.remove();
   }
 

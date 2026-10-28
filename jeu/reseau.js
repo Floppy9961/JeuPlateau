@@ -8,6 +8,10 @@ const Reseau = (() => {
   const LONGUEUR_CODE = 5;
 
   let peer = null;
+  let ouverture = null;    // promesse tenue quand le service de connexion a accepté notre identifiant
+  let mode = null;         // 'creer' | 'rejoindre' : ce pour quoi le peer a été ouvert
+  let code = null;         // code de la partie, côté hôte
+  let quandInvite = null;  // hôte : appelé quand l'adversaire se présente
   let conn = null;
   let moi = null;          // 0 : hôte (joueur 1), 1 : invité (joueur 2) ; null hors ligne
   let surMessage = () => {};
@@ -15,7 +19,7 @@ const Reseau = (() => {
 
   const genererCode = () => Array.from({ length: LONGUEUR_CODE },
     () => LETTRES[Math.floor(Math.random() * LETTRES.length)]).join('');
-  const normaliser = (code) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const normaliser = (c) => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
   const MESSAGES_ERREUR = {
     'peer-unavailable': 'Aucune partie avec ce code.',
@@ -36,39 +40,64 @@ const Reseau = (() => {
     });
   }
 
-  // Ouvre la partie et rend son code ; quandInvite(nom) est appelé quand l'adversaire se présente.
-  function creer(quandInvite) {
+  // Ouvre la liaison avec le service de connexion dès que le joueur choisit « créer » ou « rejoindre » :
+  // elle est prête le temps qu'il écrive son nom, et le code de l'hôte s'affiche aussitôt.
+  function preparer(m) {
+    if (peer && mode === m && !peer.destroyed && !peer.disconnected) return;
     quitter();
-    const code = genererCode();
-    return new Promise((ok, ko) => {
-      peer = new Peer(PREFIXE + code);
-      peer.on('open', () => ok(code));
-      peer.on('error', (e) => ko(erreur(e)));
-      peer.on('connection', (c) => {
+    mode = m;
+    code = m === 'creer' ? genererCode() : null;
+    const p = m === 'creer' ? new Peer(PREFIXE + code) : new Peer();
+    peer = p;
+    ouverture = new Promise((ok, ko) => {
+      p.on('open', ok);
+      p.on('error', (e) => ko(erreur(e)));
+    });
+    ouverture.catch(() => {});
+    if (m === 'creer') {
+      p.on('connection', (c) => {
         // Une seule partie à la fois : un deuxième visiteur est éconduit.
         if (conn) return c.on('open', () => c.close());
         c.on('open', () => {
           moi = 0;
           brancher(c);
         });
-        c.on('data', (msg) => { if (msg && msg.t === 'salut') quandInvite(msg.nom); });
+        c.on('data', (msg) => { if (msg && msg.t === 'salut' && quandInvite) quandInvite(msg.nom); });
       });
-    });
+    }
   }
 
-  function rejoindre(code, nom) {
-    quitter();
+  // Rend le code de la partie ; quand(nom) est appelé quand l'adversaire se présente.
+  async function creer(quand) {
+    quandInvite = quand;
+    preparer('creer');
+    try {
+      await ouverture;
+    } catch (e) {
+      // Code déjà pris (rarissime) : on en tire un autre.
+      quitter();
+      quandInvite = quand;
+      preparer('creer');
+      await ouverture;
+    }
+    return code;
+  }
+
+  async function rejoindre(c, nom) {
+    preparer('rejoindre');
+    await ouverture;
+    const p = peer;
     return new Promise((ok, ko) => {
-      peer = new Peer();
-      peer.on('error', (e) => ko(erreur(e)));
-      peer.on('open', () => {
-        const c = peer.connect(PREFIXE + normaliser(code), { reliable: true });
-        c.on('open', () => {
-          moi = 1;
-          brancher(c);
-          c.send({ t: 'salut', nom });
-          ok();
-        });
+      // « Aucune partie avec ce code » arrive par le peer, pas par la connexion.
+      const echec = (e) => ko(erreur(e));
+      p.once('error', echec);
+      const cx = p.connect(PREFIXE + normaliser(c), { reliable: true, serialization: 'json' });
+      cx.on('open', () => {
+        p.off('error', echec);
+        moi = 1;
+        brancher(cx);
+        cx.send({ t: 'salut', nom });
+        ok();
       });
     });
   }
@@ -81,12 +110,16 @@ const Reseau = (() => {
     const p = peer;
     conn = null;
     peer = null;
+    ouverture = null;
+    mode = null;
+    code = null;
+    quandInvite = null;
     moi = null;
     if (p) p.destroy();
   }
 
   return {
-    creer, rejoindre, envoyer, quitter, normaliser,
+    preparer, creer, rejoindre, envoyer, quitter, normaliser,
     LONGUEUR_CODE,
     enLigne: () => moi !== null,
     moi: () => moi,

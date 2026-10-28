@@ -3883,6 +3883,84 @@ const Modeles = (() => {
     }
   }
 
+  // ---------- Fusion des maillages ----------
+  // Un modèle compte des dizaines de petits morceaux : autant d'appels de dessin, et autant d'ombres.
+  // Les morceaux qui ne bougent plus les uns par rapport aux autres sont fondus : un maillage par sorte de matériau,
+  // la couleur de chaque morceau passant dans ses sommets.
+  // exclure : objets (et leurs descendants) laissés tels quels, par exemple ceux dont le matériau change ensuite.
+  const cleMateriau = (m, o) => [m.type, m.emissive && m.emissive.getHex(), m.emissiveIntensity,
+    m.roughness, m.metalness, m.flatShading, m.side, o.castShadow, o.receiveShadow].join('|');
+
+  function fusionner(racine, exclure = new Set()) {
+    racine.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(racine.matrixWorld).invert();
+    const lots = new Map();   // sorte de matériau → { materiau, positions, normales, couleurs, teintes, ombre, recoit }
+    const fondus = [];
+    const parcourir = (o) => {
+      if (exclure.has(o) || !o.visible) return;
+      o.children.forEach(parcourir);
+      if (!o.isMesh) return;
+      const mats = [].concat(o.material);
+      // Textures, couleurs par sommet, transparence (l'ordre de dessin compte) : on n'y touche pas.
+      if (mats.some((m) => !m || m.map || m.vertexColors || m.transparent || !m.visible)) return;
+      const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      const n = geo.attributes.position.count;
+      const groupes = geo.groups.length ? geo.groups : [{ start: 0, count: n, materialIndex: 0 }];
+      for (const g of groupes) {
+        const m = Array.isArray(o.material) ? o.material[g.materialIndex] : o.material;
+        const cle = cleMateriau(m, o);
+        if (!lots.has(cle)) lots.set(cle, { materiau: m, positions: [], normales: [], couleurs: [], teintes: new Set(), ombre: o.castShadow, recoit: o.receiveShadow });
+        const lot = lots.get(cle);
+        const fin = Math.min(g.start + g.count, n);
+        lot.positions.push(geo.attributes.position.array.subarray(g.start * 3, fin * 3));
+        lot.normales.push(geo.attributes.normal.array.subarray(g.start * 3, fin * 3));
+        const c = m.color || new THREE.Color(1, 1, 1);
+        const couleurs = new Float32Array((fin - g.start) * 3);
+        for (let i = 0; i < couleurs.length; i += 3) { couleurs[i] = c.r; couleurs[i + 1] = c.g; couleurs[i + 2] = c.b; }
+        lot.couleurs.push(couleurs);
+        lot.teintes.add(c.getHex());
+      }
+      fondus.push(o);
+    };
+    racine.children.forEach(parcourir);
+    if (fondus.length < 2) return;
+
+    const concat = (parts) => {
+      const a = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+      let i = 0;
+      for (const p of parts) { a.set(p, i); i += p.length; }
+      return a;
+    };
+    const anciens = new Set();
+    fondus.forEach((o) => {
+      anciens.add(o.geometry);
+      [].concat(o.material).forEach((m) => anciens.add(m));
+      o.parent.remove(o);
+    });
+    for (const lot of lots.values()) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(concat(lot.positions), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(concat(lot.normales), 3));
+      geo.computeBoundingSphere();
+      let materiau = lot.materiau;
+      if (lot.teintes.size > 1) {
+        geo.setAttribute('color', new THREE.BufferAttribute(concat(lot.couleurs), 3));
+        materiau = lot.materiau.clone();
+        materiau.color.set(0xffffff);
+        materiau.vertexColors = true;
+      }
+      const m = new THREE.Mesh(geo, materiau);
+      m.castShadow = lot.ombre;
+      m.receiveShadow = lot.recoit;
+      racine.add(m);
+      anciens.delete(materiau);
+    }
+    // Les groupes vidés restent (ils ne coûtent rien à dessiner) ; géométries et matériaux remplacés sont libérés.
+    anciens.forEach((x) => x.dispose());
+  }
+
   // Matériau des parties pas encore construites
   let fantome = null;
   const matFantome = () => fantome || (fantome = new THREE.MeshStandardMaterial({
@@ -3901,10 +3979,16 @@ const Modeles = (() => {
     const parties = [];
     if (plan) {
       plan.sol(g, y);
-      plan.etapes.forEach((f) => {
+      const groupes = plan.etapes.map((f) => {
         const p = new THREE.Group();
         f(p, y);
         g.add(p);
+        return p;
+      });
+      // Chaque partie est fondue à part (son matériau bascule en fantôme), et le reste ensemble, sauf les gemmes.
+      groupes.forEach((p) => fusionner(p));
+      fusionner(g, new Set([...groupes, ...gemmes]));
+      groupes.forEach((p) => {
         const meshes = [];
         p.traverse((o) => { if (o.isMesh) meshes.push([o, o.material]); });
         parties.push(meshes);
@@ -4023,5 +4107,5 @@ const Modeles = (() => {
     requestAnimationFrame(tour);
   }
 
-  return { aModele, image, animer, objet, RAYON_MAX, monument, imageMonument, MONUMENT: MONU };
+  return { aModele, image, animer, objet, fusionner, RAYON_MAX, monument, imageMonument, MONUMENT: MONU };
 })();

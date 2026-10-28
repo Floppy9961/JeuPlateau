@@ -1573,6 +1573,9 @@ const Table3D = (() => {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Les ombres ne sont recalculées que quand quelque chose bouge sur la table (voir boucle).
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     el.append(renderer.domElement);
     apercu = { el: document.createElement('div'), img: new Image(), cle: null };
     apercu.el.id = 'apercu-carte';
@@ -1616,6 +1619,7 @@ const Table3D = (() => {
     new ResizeObserver(surRedimension).observe(el);
     brancherSouris(renderer.domElement);
     requestAnimationFrame(boucle);
+    demarrerHorloge();
   }
 
   // Rectangle à coins arrondis, centré, dans un chemin Three.js.
@@ -2474,15 +2478,17 @@ const Table3D = (() => {
     };
     poser(bougie(0.9), 7.2, -4.9);
     poser(bougie(0.75), -7.3, 4.7, 1.2);
-    poser(livres(), -7.6, -4.3, 0.35);
-    poser(encrier(), 7.1, 3.7, -0.4);
+    // Les objets immobiles sont fondus en quelques maillages : bien moins d'appels de dessin.
+    const fige = (o) => { Modeles.fusionner(o); return o; };
+    poser(fige(livres()), -7.6, -4.3, 0.35);
+    poser(fige(encrier()), 7.1, 3.7, -0.4);
     poser(sablier(), -7.0, 0.4, 0); // retourné autour de x : il balaie seulement vers l'avant et l'arrière
-    poser(rouleaux(), 7.3, -0.4, 0.15);
-    poser(bourse(), -6.7, 7.4, 0.6);
-    poser(gobelet(), 5.2, 7.7, 0.5);
+    poser(fige(rouleaux()), 7.3, -0.4, 0.15);
+    poser(fige(bourse()), -6.7, 7.4, 0.6);
+    poser(fige(gobelet()), 5.2, 7.7, 0.5);
 
     // Épée oubliée à plat dans un coin du plateau, lame vers le centre, un peu de travers
-    const lame = epee(8);
+    const lame = fige(epee(8));
     lame.rotation.set(-Math.PI / 2, 0, 0);
     const epeeCoin = new THREE.Group();
     epeeCoin.add(lame);
@@ -2493,7 +2499,7 @@ const Table3D = (() => {
     scene.add(epeeCoin);
 
     // Poignard planté dans le bois près du coin opposé : lame à moitié enfoncée, manche penché
-    const poignard = epee(2.6);
+    const poignard = fige(epee(2.6));
     poignard.scale.setScalar(0.7);
     poignard.rotation.set(Math.PI - 0.3, 0.5, 0.25);
     poignard.position.set(10.2, yTable + 0.9, 6.4);
@@ -4103,6 +4109,14 @@ const Table3D = (() => {
     if (fini) u.construction = null;
   }
 
+  // Un bâtiment compte des dizaines de petits morceaux, autant d'appels de dessin (et autant d'ombres).
+  // Une fois bâti, il ne bouge plus que d'un bloc : ses morceaux sont fondus en un maillage par matériau.
+  function fusionnerBatiment(u) {
+    Modeles.fusionner(u.interieur);
+    u.fusionne = true;
+    u.pieces = [];
+  }
+
   // Zone des bâtiments dans la cité (repère du joueur 1 ; celle du joueur 2 est en miroir).
   // À gauche des pièces, à droite des monuments et découvertes.
   const GRILLE = { x0: -3.4, x1: 1.1, z0: 2.95, z1: 5.5, pasMax: 0.85 };
@@ -4308,6 +4322,7 @@ const Table3D = (() => {
   // devant : joueur assis côté caméra (0 = côté +z, 1 = côté −z).
   // intro : premier dressage de la table, tout tombe d'en haut en cascade (une cascade par zone).
   function sync(s, { devant, intro = false }) {
+    ombresSales = true;
     voulu.az = devant === 1 ? Math.PI : 0;
     const versLui = devant === 1 ? Math.PI : 0;
     for (const e of entites.values()) if (!e.sortie) e.vivant = false;
@@ -4574,6 +4589,12 @@ const Table3D = (() => {
     Object.assign(voulu, { az: 0, dAz: 0, dPol: 0 });
   }
 
+  // Place la caméra d'emblée du côté du joueur `devant`, sans faire le tour de la table.
+  function asseoir(devant) {
+    voulu.az = devant === 1 ? Math.PI : 0;
+    cam.az = voulu.az;
+  }
+
   // Le plateau nu descend doucement sur la nappe en apparaissant.
   function introPlateau() {
     const mats = new Set();
@@ -4697,12 +4718,12 @@ const Table3D = (() => {
   }
 
   // Les derniers éléments tombent en même temps, chaque zone en cascade : marché, découvertes, piste, pièces.
-  function introDetails(s) {
+  function introDetails(s, devant = 0) {
     attentes.length = 0;
     finPlacements = 0;
     piste.visible = true;
     piste.children.forEach((o, i) => attentes.push(chute(o, i * 45)));
-    sync(s, { devant: 0, intro: true });
+    sync(s, { devant, intro: true });
     return Promise.all([...attentes.splice(0), attendre(finPlacements - performance.now())]);
   }
 
@@ -5819,7 +5840,35 @@ const Table3D = (() => {
 
   // ---------- Boucle d'animation ----------
 
+  let ombresSales = false;   // la table a changé hors des animations suivies (sync)
+  let imagesSansOmbre = 0;
+
+  let derniereImage = 0;
+
   function boucle(maintenant) {
+    derniereImage = performance.now();
+    avancer(maintenant, true);
+    requestAnimationFrame(boucle);
+  }
+
+  // Page en arrière-plan (autre onglet, fenêtre réduite ou masquée) : le navigateur suspend requestAnimationFrame.
+  // La partie continue quand même d'avancer (animations de début, cartes jouées par l'adversaire) au rythme
+  // d'une horloge à part, sans rien dessiner. Une horloge dans un Worker n'est pas ralentie comme les minuteurs de la page.
+  function demarrerHorloge() {
+    const tic = () => {
+      const maintenant = performance.now();
+      if (maintenant - derniereImage > 250) avancer(maintenant, false);
+    };
+    try {
+      const code = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 100);'], { type: 'text/javascript' }));
+      new Worker(code).onmessage = tic;
+    } catch {
+      setInterval(tic, 100);
+    }
+  }
+
+  // dessiner : faux quand la page est cachée, on ne fait qu'avancer le temps.
+  function avancer(maintenant, dessiner) {
     const dt = Math.min(64, maintenant - avant);
     avant = maintenant;
 
@@ -5851,9 +5900,14 @@ const Table3D = (() => {
     });
     anims.forEach((a) => a(tps, dt / 1000));
 
+    // Quelque chose bouge sur la table : ses ombres doivent suivre.
+    let bouge = ombresSales || tweens.size > 0;
+    ombresSales = false;
+
     for (const e of entites.values()) {
       if (!e.cible) continue;
       const t = clamp((maintenant - e.t0) / e.duree, 0, 1);
+      const liftAvant = e.lift;
       const q = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
       e.actuel.pos.lerpVectors(e.depart.pos, e.cible.pos, q);
       e.actuel.pos.y += Math.sin(Math.PI * t) * e.arc;
@@ -5876,6 +5930,9 @@ const Table3D = (() => {
       e.obj.scale.setScalar(echelle);
       if (int) int.scale.setScalar(int.scale.x + (u.k - int.scale.x) * (1 - Math.exp(-dt / 250)));
       if (u.construction) animerConstruction(u, maintenant);
+      else if (u.pieces && !u.fusionne) fusionnerBatiment(u);
+      if (t < 1 || e.pop > 0 || u.construction || Math.abs(e.lift - liftAvant) > 1e-4
+        || (int && Math.abs(int.scale.x - u.k) > 1e-4)) bouge = true;
       if (u.apport) u.apport.position.y = u.hauteur * int.scale.x + u.apport.scale.y * 0.75;
       if (t >= 1 && e.fin) { const f = e.fin; e.fin = null; f(e); }
     }
@@ -5888,22 +5945,33 @@ const Table3D = (() => {
     }
 
     if (pion && pion.userData.cible !== undefined) {
-      pion.position.z += (pion.userData.cible - pion.position.z) * (1 - Math.exp(-dt / 250));
+      const ecart = pion.userData.cible - pion.position.z;
+      pion.position.z += ecart * (1 - Math.exp(-dt / 250));
+      if (Math.abs(ecart) > 1e-3) bouge = true;
     }
     jetons.forEach((j) => {
       const s = j.userData.pris ? 0 : 1;
+      if (Math.abs(s - j.scale.x) > 1e-3) bouge = true;
       j.scale.setScalar(j.scale.x + (s - j.scale.x) * 0.1 || 0.0001);
     });
 
+    if (!dessiner) {
+      ombresSales = true;   // à recalculer au retour sur la page
+      return;
+    }
     majApercu();
     majBandeaux();
+    // Le décor qui vit tout seul (sablier, chandelles qui fondent) se contente d'ombres rafraîchies ~10 fois par seconde.
+    if (bouge || ++imagesSansOmbre >= 6) {
+      renderer.shadowMap.needsUpdate = true;
+      imagesSansOmbre = 0;
+    }
     renderer.render(scene, camera);
-    requestAnimationFrame(boucle);
   }
 
   return {
     init, sync, vente, imageCarte, imageCarteComplete, imageCout, imageEffet,
-    introPreparer, introPlateau, introBandeaux, introTapis, introDetails,
+    introPreparer, asseoir, introPlateau, introBandeaux, introTapis, introDetails,
     allumerBougies, figerBougies,
     verrouiller: (v) => { verrou = v; },
     // Position du fanion sur la carte, en fraction de la carte (pour l'animation de sortie).
