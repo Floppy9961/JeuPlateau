@@ -28,7 +28,7 @@ const Table3D = (() => {
   let glisse = null;
   let appui = null;
   let avant = performance.now();
-  let soleil;
+  let soleil, ciel, lustre;
   let pion, piste, plateauGroupe, jetons = [], pieces = [];
   const versCamera = new THREE.Vector3();
   let verrou = false;           // pendant l'animation de début de partie : aucune interaction
@@ -1592,7 +1592,8 @@ const Table3D = (() => {
     surClic = options.onClic || null;
     // Sur un portable à deux cartes graphiques, on demande la plus puissante. Sur un écran très fin
     // (2 pixels par point ou plus), l'anticrénelage coûte cher pour un gain à peine visible.
-    renderer = new THREE.WebGLRenderer({ antialias: devicePixelRatio < 2, powerPreference: 'high-performance' });
+    // En mode léger, pas d'anticrénelage non plus (il ne se change qu'en recréant le rendu : pris en compte au prochain chargement).
+    renderer = new THREE.WebGLRenderer({ antialias: devicePixelRatio < 2 && !leger.actif, powerPreference: 'high-performance' });
     qualite.niveau = lireNiveauQualite();
     renderer.setPixelRatio(ratioQualite());
     renderer.shadowMap.enabled = true;
@@ -1600,6 +1601,7 @@ const Table3D = (() => {
     // Les ombres ne sont recalculées que quand quelque chose bouge sur la table (voir boucle).
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
+    leger.surAuto = options.surLegerAuto || null;
     el.append(renderer.domElement);
     apercu = { el: document.createElement('div'), img: new Image(), cle: null };
     apercu.el.id = 'apercu-carte';
@@ -1613,9 +1615,10 @@ const Table3D = (() => {
     scene.fog = new THREE.Fog(0x3a2c20, 26, 85);
     camera = new THREE.PerspectiveCamera(38, 1, 0.3, 200);
 
-    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x3a2a1c, 0.32));
+    ciel = new THREE.HemisphereLight(0xfff1dc, 0x3a2a1c, 0.32);
+    scene.add(ciel);
     // Grand cône de lumière chaude sur la table (comme sous un lustre) : le centre brille, la salle reste dans la pénombre.
-    const lustre = new THREE.SpotLight(0xffd9a8, 0.45, 0, 0.62, 0.6, 0);
+    lustre = new THREE.SpotLight(0xffd9a8, 0.45, 0, 0.62, 0.6, 0);
     lustre.position.set(1, 30, 3);
     scene.add(lustre, lustre.target);
     soleil = new THREE.DirectionalLight(0xffe7c4, 0.6);
@@ -1637,6 +1640,7 @@ const Table3D = (() => {
 
     construirePlateau();
     construirePiste();
+    appliquerLeger();
     surRedimension();
     cam.R = VUES[vue].R;
     cam.vise.copy(viseVue(VUES[vue]));
@@ -2484,6 +2488,8 @@ const Table3D = (() => {
 
     // Grande table de chêne dans une salle de château, et tapis sous le plateau
     construireTable(yTable);
+    // Tout ce qui est ajouté à partir d'ici, sauf la nappe, est du décor : le mode léger le cache.
+    const debutDecor = scene.children.length;
     construireSalle();
     // Tapis légèrement surélevé et décalé en profondeur : plus de scintillement avec le bois de la table.
     const nappe = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 16.4), new THREE.MeshStandardMaterial({
@@ -2529,6 +2535,7 @@ const Table3D = (() => {
     poignard.rotation.set(Math.PI - 0.3, 0.5, 0.25);
     poignard.position.set(10.2, yTable + 0.9, 6.4);
     scene.add(poignard);
+    leger.decor = scene.children.slice(debutDecor).filter((o) => o !== nappe);
   }
 
   // Gobelet d'étain sur pied : pied évasé, tige à nœud, coupe à bord roulé, bague gravée, un peu de vin, une bosse.
@@ -5948,6 +5955,9 @@ const Table3D = (() => {
   let imagesSansOmbre = 0;
 
   let derniereImage = 0;
+  let dernierRendu = false;          // l'image précédente a été dessinée
+  let dernierDessin = 0;
+  const cameraAvant = new THREE.Matrix4();
 
   function boucle(maintenant) {
     mesurerQualite(maintenant);
@@ -5966,8 +5976,77 @@ const Table3D = (() => {
     niveau: 0, debut: 0, somme: 0, n: 0, precedente: null, bloque: false,
     echecs: NIVEAUX.map(() => 0), rapide: 0, attente: performance.now() + 3000,
   };
-  const ratioQualite = () => Math.max(0.5, Math.min(devicePixelRatio, 2) * NIVEAUX[qualite.niveau]);
-  const tailleOmbres = () => (qualite.niveau >= 3 ? 1024 : 2048);
+  // Le mode léger plafonne la finesse à un pixel par point, même sur écran fin.
+  const ratioQualite = () => Math.max(0.5, Math.min(devicePixelRatio, leger.actif ? 1 : 2) * NIVEAUX[qualite.niveau]);
+  // Ombres douces tant que la machine suit, plus simples (moins de lectures par pixel) aux derniers niveaux
+  // et en mode léger, et plus d'ombres du tout en mode léger quand même cela rame.
+  const tailleOmbres = () => (leger.actif || qualite.niveau >= 3 ? 1024 : 2048);
+  const typeOmbres = () => {
+    if (leger.actif) return qualite.niveau >= 3 ? null : THREE.PCFShadowMap;
+    return qualite.niveau >= 3 ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  };
+
+  function appliquerOmbres() {
+    if (soleil.shadow.mapSize.x !== tailleOmbres()) {
+      soleil.shadow.mapSize.setScalar(tailleOmbres());
+      if (soleil.shadow.map) { soleil.shadow.map.dispose(); soleil.shadow.map = null; }
+    }
+    const type = typeOmbres();
+    // Allumer ou couper les ombres du soleil change l'état des lumières : three.js recompile seul les matériaux.
+    soleil.castShadow = renderer.shadowMap.enabled = type !== null;
+    if (type !== null && renderer.shadowMap.type !== type) {
+      renderer.shadowMap.type = type;
+      // Le type d'ombre, lui, n'est pas surveillé : on force la recompilation de ce qui est sur la table.
+      scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
+    }
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  // ---------- Mode léger ----------
+  // Pour les petites machines : la salle (murs, cheminée, fenêtres, torches) et les objets posés sur la table
+  // sont cachés, avec leurs lumières et leurs animations ; ombres simples, pas d'anticrénelage, finesse plafonnée,
+  // et quand rien ne bouge l'image n'est redessinée que quelques fois par seconde. Le décor revient le temps
+  // d'une visite à la bibliothèque (les livres sont sur la cheminée).
+  // Choisi avec le bouton « Décor », ou mis tout seul si la machine rame encore au plus bas de la qualité adaptative
+  // (sauf si le joueur a explicitement redemandé le décor complet).
+  const leger = { actif: false, choix: null, decor: [], affiche: true, surAuto: null, lentEnBas: 0 };
+  try {
+    leger.choix = localStorage.getItem('decor');   // 'leger', 'complet' ou null (pas encore choisi)
+    leger.actif = leger.choix === 'leger';
+  } catch { /* stockage indisponible */ }
+
+  function appliquerLeger() {
+    // Sans les feux de la salle, la table s'assombrit : le ciel et le lustre compensent.
+    ciel.intensity = leger.actif ? 0.5 : 0.32;
+    lustre.intensity = leger.actif ? 0.62 : 0.45;
+    scene.background.set(leger.actif ? 0x1c140e : 0x0b0806);
+    majDecor();
+    appliquerOmbres();
+    surRedimension();
+  }
+
+  function majDecor() {
+    const voir = !leger.actif || biblio.actif || biblio.k > 0;
+    if (voir === leger.affiche) return;
+    leger.affiche = voir;
+    leger.decor.forEach((o) => { o.visible = voir; });
+    renderer.shadowMap.needsUpdate = true;
+    // Les lumières du décor changent : recompilation, donc un à-coup qui ne dit rien du rythme normal.
+    qualite.attente = performance.now() + 1000;
+  }
+
+  // auto : décidé par la qualité adaptative, sans retenir de choix du joueur.
+  function choisirLeger(actif, auto = false) {
+    leger.actif = actif;
+    if (!auto) leger.choix = actif ? 'leger' : 'complet';
+    try { localStorage.setItem('decor', actif ? 'leger' : 'complet'); } catch { /* stockage indisponible */ }
+    // Nouvelle donne : la qualité adaptative repart de zéro.
+    Object.assign(qualite, { bloque: false, precedente: null, rapide: 0, attente: performance.now() + 2000 });
+    qualite.echecs.fill(0);
+    leger.lentEnBas = 0;
+    if (renderer) appliquerLeger();   // sinon, init s'en charge
+    return leger.actif;
+  }
 
   function lireNiveauQualite() {
     try {
@@ -5977,26 +6056,25 @@ const Table3D = (() => {
   }
 
   function changerQualite(niveau, maintenant) {
-    const ombresAvant = tailleOmbres();
     qualite.niveau = niveau;
     renderer.setPixelRatio(ratioQualite());
     renderer.setSize(conteneur.clientWidth || 1, conteneur.clientHeight || 1);
-    if (tailleOmbres() !== ombresAvant) {
-      soleil.shadow.mapSize.setScalar(tailleOmbres());
-      if (soleil.shadow.map) { soleil.shadow.map.dispose(); soleil.shadow.map = null; }
-      renderer.shadowMap.needsUpdate = true;
-    }
+    appliquerOmbres();
     qualite.attente = maintenant + 1000;   // le temps que tout se stabilise
     try { localStorage.setItem('qualite3d', String(niveau)); } catch { /* stockage indisponible */ }
   }
 
   function mesurerQualite(maintenant) {
     const dt = maintenant - derniereImage;
-    // Retour d'un autre onglet, gros chargement ponctuel : ce n'est pas le rythme normal.
-    if (maintenant < qualite.attente || !derniereImage || dt > 250) { qualite.debut = maintenant; qualite.somme = qualite.n = 0; return; }
-    qualite.somme += dt;
+    // Juste après un changement (ou un retour sur la page), ce n'est pas encore le rythme normal.
+    if (maintenant < qualite.attente || !derniereImage) { qualite.debut = maintenant; qualite.somme = qualite.n = 0; return; }
+    // Image précédente pas dessinée (mode léger au repos) : cet intervalle ne dit rien du coût du dessin.
+    if (!dernierRendu) return;
+    // Un gros à-coup isolé ne pèse pas plus d'une seconde ; une machine qui ne fait que quelques images
+    // par seconde est bien mesurée (et donc allégée).
+    qualite.somme += Math.min(dt, 1000);
     qualite.n++;
-    if (maintenant - qualite.debut < 1500) return;
+    if (maintenant - qualite.debut < 1500 || qualite.n < 5) return;
     const moy = qualite.somme / qualite.n;
     qualite.debut = maintenant;
     qualite.somme = qualite.n = 0;
@@ -6016,7 +6094,15 @@ const Table3D = (() => {
       qualite.precedente = { niveau: qualite.niveau, moy, baisse: true };
       qualite.rapide = 0;
       changerQualite(qualite.niveau + 1, maintenant);
+    } else if (lent && moy > 40 && !leger.actif && leger.choix !== 'complet') {
+      // Plus rien à baisser et toujours moins de ~25 images par seconde : on passe en mode léger.
+      // (Un écran à 30 Hz, ou un portable en économie d'énergie, reste au-dessus : il garde son décor.)
+      if (++leger.lentEnBas >= 2) {
+        choisirLeger(true, true);
+        if (leger.surAuto) leger.surAuto();
+      }
     } else if (fluide && qualite.niveau > 0 && qualite.echecs[qualite.niveau - 1] < 2) {
+      leger.lentEnBas = 0;
       // Quelques secondes bien fluides avant de remonter d'un cran.
       if (++qualite.rapide >= 3) {
         qualite.rapide = 0;
@@ -6024,8 +6110,11 @@ const Table3D = (() => {
       }
     } else {
       qualite.rapide = 0;
+      if (!lent) leger.lentEnBas = 0;
     }
   }
+  // Rien n'est dessiné tant que la page est cachée : au retour, on laisse le rythme se rétablir avant de mesurer.
+  document.addEventListener('visibilitychange', () => { qualite.attente = performance.now() + 1000; });
 
   // Page en arrière-plan (autre onglet, fenêtre réduite ou masquée) : le navigateur suspend requestAnimationFrame.
   // La partie continue quand même d'avancer (animations de début, cartes jouées par l'adversaire) au rythme
@@ -6033,7 +6122,8 @@ const Table3D = (() => {
   function demarrerHorloge() {
     const tic = () => {
       const maintenant = performance.now();
-      if (maintenant - derniereImage > 250) avancer(maintenant, false);
+      // Page visible mais machine qui ne fait que quelques images par seconde : les images suffisent.
+      if (maintenant - derniereImage > (document.hidden ? 250 : 1000)) avancer(maintenant, false);
     };
     try {
       const code = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 100);'], { type: 'text/javascript' }));
@@ -6067,14 +6157,17 @@ const Table3D = (() => {
     if (biblio.k > 0) cameraBiblio();
 
     majFonte(maintenant);
-    // Flammes des bougies qui vacillent
+    majDecor();
+    // Flammes des bougies qui vacillent (pas la peine quand le décor est caché, en mode léger)
     const tps = maintenant / 1000;
-    flammes.forEach((f) => {
-      const n = Math.sin(tps * 7.3 + f.ph) * 0.5 + Math.sin(tps * 13.1 + f.ph * 2) * 0.3 + Math.sin(tps * 23 + f.ph) * 0.2;
-      f.lumiere.intensity = f.base * (1 + n * 0.12);
-      f.flamme.scale.set(1 + n * 0.06, 1 + n * 0.15, 1 + n * 0.06);
-    });
-    anims.forEach((a) => a(tps, dt / 1000));
+    if (leger.affiche) {
+      flammes.forEach((f) => {
+        const n = Math.sin(tps * 7.3 + f.ph) * 0.5 + Math.sin(tps * 13.1 + f.ph * 2) * 0.3 + Math.sin(tps * 23 + f.ph) * 0.2;
+        f.lumiere.intensity = f.base * (1 + n * 0.12);
+        f.flamme.scale.set(1 + n * 0.06, 1 + n * 0.15, 1 + n * 0.06);
+      });
+      anims.forEach((a) => a(tps, dt / 1000));
+    }
 
     // Quelque chose bouge sur la table : ses ombres doivent suivre.
     let bouge = ombresSales || tweens.size > 0;
@@ -6134,6 +6227,7 @@ const Table3D = (() => {
 
     if (!dessiner) {
       ombresSales = true;   // à recalculer au retour sur la page
+      dernierRendu = false;
       return;
     }
     if (aViser) {
@@ -6143,11 +6237,24 @@ const Table3D = (() => {
     }
     majApercu();
     majBandeaux();
-    // Le décor qui vit tout seul (sablier, chandelles qui fondent) se contente d'ombres rafraîchies ~10 fois par seconde.
-    if (bouge || ++imagesSansOmbre >= 6) {
+    // Le décor qui vit tout seul (sablier, chandelles qui fondent) se contente d'ombres rafraîchies ~10 fois par seconde,
+    // ~4 fois sur une machine qui peine. Caché (mode léger), il n'en demande plus.
+    if (bouge || (leger.affiche && ++imagesSansOmbre >= (qualite.niveau >= 3 ? 15 : 6))) {
       renderer.shadowMap.needsUpdate = true;
       imagesSansOmbre = 0;
     }
+    // Mode léger, rien ne bouge (ni la table, ni la caméra) : l'image affichée reste valable. On la redessine
+    // quand même ~8 fois par seconde, pour ce qui change sans qu'on le suive (étiquettes, liserés).
+    camera.updateMatrixWorld();
+    const ea = cameraAvant.elements;
+    const cameraBouge = camera.matrixWorld.elements.some((v, i) => Math.abs(v - ea[i]) > 1e-5);
+    cameraAvant.copy(camera.matrixWorld);
+    if (leger.actif && !leger.affiche && !bouge && !cameraBouge && !glisse && maintenant - dernierDessin < 120) {
+      dernierRendu = false;
+      return;
+    }
+    dernierDessin = maintenant;
+    dernierRendu = true;
     renderer.render(scene, camera);
   }
 
@@ -6157,6 +6264,9 @@ const Table3D = (() => {
     sousPointeur, versEcran, marquer,
     allumerBougies, figerBougies,
     verrouiller: (v) => { verrou = v; },
+    // Mode léger : estLeger() le dit, leger(actif) le choisit (retenu d'une partie à l'autre).
+    estLeger: () => leger.actif,
+    leger: (actif) => choisirLeger(actif),
     // Position du fanion sur la carte, en fraction de la carte (pour l'animation de sortie).
     fanion: (c) => ({
       x: FANION.x0 / CW, y: FANION.haut / CH, l: FANION.l / CW, h: hauteurFanion(c) / CH,

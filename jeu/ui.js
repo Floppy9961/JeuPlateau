@@ -1217,6 +1217,23 @@
   };
   majBoutonSon();
   $('#btn-son').addEventListener('click', () => { Sons.basculer(); majBoutonSon(); });
+  // Décor complet ou léger (salle cachée, rendu allégé) : pour les petits ordinateurs.
+  const majBoutonDecor = () => {
+    const b = $('#btn-decor');
+    b.textContent = Table3D.estLeger() ? 'Décor : léger' : 'Décor : complet';
+    b.setAttribute('aria-pressed', String(Table3D.estLeger()));
+  };
+  majBoutonDecor();
+  $('#btn-decor').addEventListener('click', () => { Table3D.leger(!Table3D.estLeger()); majBoutonDecor(); });
+  // Petit message en haut de l'écran, qui s'efface tout seul.
+  let minuterieAvis = null;
+  const avis = (texte) => {
+    const a = $('#avis');
+    a.textContent = texte;
+    a.hidden = false;
+    clearTimeout(minuterieAvis);
+    minuterieAvis = setTimeout(() => { a.hidden = true; }, 6000);
+  };
   $('#btn-debug').addEventListener('click', () => { $('#debug').hidden = !$('#debug').hidden; });
   document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n), b.dataset.type)));
   $('#debug-or').addEventListener('keydown', (e) => { if (e.key === 'Enter') debug('fixerOr'); });
@@ -1310,6 +1327,11 @@
   // Les icônes de ressource sont prêtes avant de dessiner la moindre carte.
   Icones.charger().catch(() => {}).then(() => {
     Table3D.init($('#scene'), {
+      // La machine rame même au plus bas de la qualité : la table est passée d'elle-même en mode léger.
+      surLegerAuto: () => {
+        majBoutonDecor();
+        avis('Ton ordinateur avait du mal : décor allégé pour que le jeu reste fluide. Le bouton « Décor » le remet.');
+      },
       onClic: (r, k) => {
         if (enIntro || Jeu.etat().phase !== 'jeu' || !aMoi(Jeu.etat())) return;
         selectionner({ r, k });
