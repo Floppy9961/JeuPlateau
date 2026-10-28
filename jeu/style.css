@@ -462,6 +462,20 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
   animation: fondu .2s ease-out;
 }
 #modale[hidden] { display: none; }
+
+/* Liaison en ligne coupée : bandeau au-dessus de tout le reste, le temps de la reconnexion. */
+#bandeau-reseau {
+  position: fixed; z-index: 250;
+  left: 50%; top: 64px; transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 8px 16px;
+  background: rgba(30, 24, 18, .94); color: var(--texte);
+  border: 1px solid var(--accent); border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+  font-size: 14px; text-align: center;
+  animation: fondu .2s ease-out;
+}
+#bandeau-reseau[hidden] { display: none; }
 .boite {
   background: var(--panneau);
   border: 1px solid var(--bord);

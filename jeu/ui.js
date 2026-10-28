@@ -501,9 +501,17 @@
     if (msg.t === 'quitte') adversaireParti();
   });
   Reseau.surFermeture(adversaireParti);
+  // Liaison coupée en cours de route : le réseau tente seul de la rétablir, on le signale le temps qu'il y parvienne.
+  Reseau.surCoupure(() => {
+    const b = $('#bandeau-reseau');
+    b.innerHTML = '<span class="attente">Connexion perdue avec ton adversaire, reconnexion…</span>';
+    b.hidden = false;
+  });
+  Reseau.surReprise(() => { $('#bandeau-reseau').hidden = true; });
 
   function adversaireParti() {
     if (!Reseau.enLigne()) return;
+    $('#bandeau-reseau').hidden = true;
     Curseurs.adverse(null);
     if (livreQuitte) return livreQuitte();
     const s = Jeu.etat();
@@ -658,6 +666,7 @@
   // Dans tous les cas, les noms et les couleurs s'écrivent ensuite dans le livre des noms.
   function choisirPartie() {
     Reseau.quitter();
+    $('#bandeau-reseau').hidden = true;
     return new Promise((fini) => {
       const menu = (message = '') => {
         const m = ouvrirModale(`
