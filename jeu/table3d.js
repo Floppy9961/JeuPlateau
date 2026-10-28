@@ -6085,17 +6085,51 @@ const Table3D = (() => {
   // Ce que touche un rayon parmi ce qui se vise : { e, point, distance } ou null.
   function toucher(rc) {
     const cibles = [];
+    // Dans le casque, les cartes et les tuiles à plat se visent à leur place de repos (voir toucherRepos).
+    const repos = enVR();
+    let plat = null;
     for (const en of entites.values()) {
       if (en.sortie || !en.obj.visible) continue;
       const u = en.obj.userData;
       if (u.interieur) cibles.push(u.interieur);
-      else if (en.accessible || en.apercu) cibles.push(u.maillage || en.obj);
+      else if (en.accessible || en.apercu) {
+        if (!repos) cibles.push(u.maillage || en.obj);
+        else {
+          const h = toucherRepos(rc, en);
+          if (h && (!plat || h.distance < plat.distance)) plat = h;
+        }
+      }
     }
     const hit = rc.intersectObjects(cibles, true)[0];
     let o = hit && hit.object;
     while (o && !o.userData.cle) o = o.parent;
     const e = o && entites.get(o.userData.cle);
-    return e ? { e, point: hit.point, distance: hit.distance } : null;
+    const modele = e ? { e, point: hit.point, distance: hit.distance } : null;
+    return plat && (!modele || plat.distance < modele.distance) ? plat : modele;
+  }
+
+  // Une carte survolée se soulève : au laser, qui arrive en biais, elle s'écarterait du rayon, retomberait,
+  // se soulèverait à nouveau… On vise donc le dessus de la carte posée à sa place (sans soulèvement), calculé
+  // directement : un rectangle tourné sur la table.
+  const pRepos = new THREE.Vector3();
+  function toucherRepos(rc, en) {
+    const m = en.obj.userData.maillage || en.obj.children.find((c) => c.isMesh);
+    if (!m) return null;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    const b = m.geometry.boundingBox;
+    const { origin: o, direction: d } = rc.ray;
+    const y = en.actuel.pos.y + b.max.y;
+    if (Math.abs(d.y) < 1e-4) return null;
+    const dist = (y - o.y) / d.y;
+    if (dist <= 0 || dist > rc.far) return null;
+    pRepos.copy(o).addScaledVector(d, dist);
+    const dx = pRepos.x - en.actuel.pos.x;
+    const dz = pRepos.z - en.actuel.pos.z;
+    const [co, si] = [Math.cos(en.actuel.rotY), Math.sin(en.actuel.rotY)];
+    const lx = dx * co - dz * si;
+    const lz = dx * si + dz * co;
+    if (Math.abs(lx) > (b.max.x - b.min.x) / 2 + 0.02 || Math.abs(lz) > (b.max.z - b.min.z) / 2 + 0.02) return null;
+    return { e: en, point: pRepos.clone(), distance: dist };
   }
 
   // ---------- Aperçu de ce qui est survolé (bâtiment, carte face visible, monument, découverte) ----------

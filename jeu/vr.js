@@ -97,9 +97,9 @@ const VR = (() => {
   const ECHELLE = 10;                        // unités de la table par mètre
   const SIEGE = { y: 4.6, z: 9.2 };          // tête du joueur assis : 46 cm au-dessus de la table, au bord, côté +z
   const HAUT = V(0, 1, 0);
-  // Carte tenue, dans le repère de la poignée : au-dessus du poing, la face vers les yeux, le haut penché en arrière.
+  // Carte tenue, dans le repère de la poignée : au-dessus du poing (son orientation, elle, suit les yeux : poseMain).
   // Presque deux fois sa taille sur la table (13 × 18 cm) : le texte et les icônes se lisent dans le casque.
-  const TENUE = { pos: V(0, 1.0, -0.6), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.6, 0, 0)), echelle: 1.9 };
+  const TENUE = { pos: V(0, 1.0, -0.6), echelle: 1.9 };
   // Une carte posée sur la table a sa face vers le haut (+y) ; la copie tenue en main a sa face vers +z.
   const qPlat = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2);
   const POLICE = 'system-ui, "Segoe UI", sans-serif';
@@ -125,6 +125,7 @@ const VR = (() => {
   support.add(tete);
   const posTete = V();
   const rc = new THREE.Raycaster();
+  rc.camera = tete;   // un rayon qui croise un sprite (étiquettes, apports) en a besoin pour le tourner vers l'œil
   const tmpV = V();
   const tmpQ = new THREE.Quaternion();
   const tmpS = V();
@@ -607,11 +608,14 @@ const VR = (() => {
 
   const pose = () => ({ pos: V(), quat: new THREE.Quaternion(), echelle: 1 });
 
+  // Au-dessus du poing, et toujours face aux yeux, le haut de la carte en haut : elle se lit quelle que soit
+  // la façon dont on tient la manette.
+  const m4Tenue = new THREE.Matrix4();
   function poseMain(m, sortie) {
     const o = m.prise.visible ? m.prise : m.rayon;
     o.matrixWorld.decompose(tmpV, tmpQ, tmpS);
     sortie.pos.copy(TENUE.pos).applyQuaternion(tmpQ).add(tmpV);
-    sortie.quat.copy(tmpQ).multiply(TENUE.quat);
+    sortie.quat.setFromRotationMatrix(m4Tenue.lookAt(posTete, sortie.pos, HAUT));
     sortie.echelle = TENUE.echelle;
     return sortie;
   }
@@ -819,14 +823,17 @@ const VR = (() => {
     depart.quat.copy(t.copie.quaternion);
     depart.echelle = t.copie.scale.x;
     t.copie.material[4].color.setRGB(1, 1, 1);
-    retours.push({ e: t.e, info: t.info, copie: t.copie, depart, t0: maintenant });
+    // Durée selon le chemin à faire : vif de près, jamais traînant de loin (220 à 380 ms).
+    const arrivee = poseOrigine(t.e, t.info, pose());
+    const duree = clamp(160 + depart.pos.distanceTo(arrivee.pos) * 22, 220, 380);
+    retours.push({ e: t.e, info: t.info, copie: t.copie, depart, t0: maintenant, duree });
   }
 
   const cibleRetour = pose();
   function majRetours(maintenant) {
     for (let i = retours.length - 1; i >= 0; i--) {
       const r = retours[i];
-      const k = clamp((maintenant - r.t0) / 260, 0, 1);
+      const k = clamp((maintenant - r.t0) / r.duree, 0, 1);
       const q = douce(k);
       const present = T.entite(r.e.cle) === r.e && !r.e.sortie;
       if (present) poseOrigine(r.e, r.info, cibleRetour);
@@ -1485,7 +1492,7 @@ const VR = (() => {
       cv.height = H;
       tex = new THREE.CanvasTexture(cv);
       tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      mesh = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.6 * H / W), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+      mesh = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4 * H / W), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
       mesh.renderOrder = 9;
       disposer();
       dessiner();
@@ -1522,9 +1529,9 @@ const VR = (() => {
         if (!champ) { if (mesh && mesh.parent) scene.remove(mesh); return; }
         if (!mesh) creer();
         if (!mesh.parent) scene.add(mesh);
-        // Sous l'écran, plus près, incliné vers les yeux.
+        // Sous l'écran, plus près (45 cm de large, à portée de laser sans cacher le livre), incliné vers les yeux.
         const rep = repere();
-        mesh.position.copy(rep.pos).addScaledVector(V(0, 0, -1).applyQuaternion(rep.quat), 5).addScaledVector(HAUT, -2.7);
+        mesh.position.copy(rep.pos).addScaledVector(V(0, 0, -1).applyQuaternion(rep.quat), 4.6).addScaledVector(HAUT, -3.0);
         mesh.lookAt(rep.pos);
       },
       toucher(r) {
@@ -1535,6 +1542,14 @@ const VR = (() => {
         const y = (1 - h.uv.y) * H;
         const touche = touches.find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
         return { clavier: true, touche: touche || null, distance: h.distance };
+      },
+      // Centre d'une touche dans la salle (tests et diagnostic), ou null si le clavier est caché.
+      toucheMonde(texte) {
+        const k = touches.find((x) => x.t === texte || x.nom === texte);
+        if (!k || !mesh || !mesh.parent) return null;
+        mesh.updateMatrixWorld(true);
+        const g = mesh.geometry.parameters;
+        return mesh.localToWorld(V(((k.x + k.w / 2) / W - 0.5) * g.width, (0.5 - (k.y + k.h / 2) / H) * g.height, 0.01)).toArray();
       },
       rect(k) {
         if (!k) return null;
