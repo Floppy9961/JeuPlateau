@@ -60,7 +60,7 @@ const Reseau = (() => {
       moi = 0;
       brancher(c);
     });
-    c.on('data', (msg) => { if (conn === c && msg && msg.t === 'salut' && quandInvite) quandInvite(msg.nom); });
+    c.on('data', (msg) => { if (conn === c && msg && msg.t === 'salut' && quandInvite) quandInvite(); });
   }
 
   // Enregistre `id` auprès du service : plusieurs tentatives en parallèle, la première ouverte est gardée.
@@ -128,7 +128,7 @@ const Reseau = (() => {
     return ouverture;
   }
 
-  // Hôte : rend le code tout de suite ; quand(nom) est appelé quand l'adversaire se présente.
+  // Hôte : rend le code tout de suite ; quand() est appelé quand l'adversaire se présente.
   function creer(quand) {
     const c = preparer();   // peut repartir de zéro : quandInvite est posé après
     quandInvite = quand;
@@ -138,7 +138,7 @@ const Reseau = (() => {
   // Invité : rejoint la partie `c`. L'hôte n'a peut-être pas fini d'enregistrer son code, et une demande envoyée
   // trop tôt reste un moment en suspens : une nouvelle tentative part chaque seconde, sans couper les précédentes,
   // et la première connexion ouverte l'emporte. patienter() est appelé quand la partie n'est pas encore trouvée.
-  async function rejoindre(c, nom, patienter = () => {}) {
+  async function rejoindre(c, patienter = () => {}) {
     quandInvite = null;
     const p = await pret();
     const cible = PREFIXE + normaliser(c);
@@ -174,7 +174,7 @@ const Reseau = (() => {
     });
     moi = 1;
     brancher(cx);
-    cx.send({ t: 'salut', nom });
+    cx.send({ t: 'salut' });
   }
 
   function envoyer(msg) {

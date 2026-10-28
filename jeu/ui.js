@@ -17,6 +17,7 @@
   let debugUtilise = false; // tours joués en accéléré : la durée de la partie n'est pas représentative
   let recues = []; // en ligne : actions de l'adversaire arrivées pendant l'animation de début, jouées ensuite
   let deconnexion = null; // en ligne : nom de l'adversaire parti
+  let couleursPartie = ['bleu', 'rouge']; // couleur choisie par chaque joueur dans le livre des noms
 
   const hudDe = (ji) => $(`.hud[data-joueur="${ji}"]`);
 
@@ -188,6 +189,7 @@
     s.evenements.length = 0;
 
     renderStatut(s);
+    majCurseurs(s);
     // Le joueur qui doit agir est assis côté caméra : la caméra fait le tour du plateau quand il change.
     // En ligne, chacun reste assis de son côté.
     vue = Reseau.enLigne() ? Reseau.moi() : s.phase === 'fin' ? (vue ?? 0) : acteur(s);
@@ -484,8 +486,13 @@
     if (msg.t === 'debut' && Reseau.moi() === 1) {
       // La partie démarre (ou redémarre après « Rejouer ») chez l'invité.
       if (attenteDebut) attenteDebut(msg);
-      else nouvelle({ noms: msg.noms, graine: msg.graine });
+      else nouvelle({ noms: msg.noms, couleurs: msg.couleurs, graine: msg.graine });
     }
+    if (msg.t === 'livre') {
+      livreAdverse = msg;
+      if (surLivre) surLivre(msg);
+    }
+    if (msg.t === 'curseur') Curseurs.recevoir(msg);
     if (msg.t === 'action' && ACTIONS_RESEAU.includes(msg.nom)) {
       if (enIntro) return recues.push(msg);
       appliquer(msg.nom, msg.args);
@@ -497,6 +504,8 @@
 
   function adversaireParti() {
     if (!Reseau.enLigne()) return;
+    Curseurs.adverse(null);
+    if (livreQuitte) return livreQuitte();
     const s = Jeu.etat();
     deconnexion = s ? s.joueurs[1 - Reseau.moi()].nom : 'Ton adversaire';
     Reseau.quitter();
@@ -506,9 +515,16 @@
 
   // L'hôte tire la graine et donne le départ, chez lui et chez l'invité.
   function lancerEnLigne(noms) {
-    const config = { noms, graine: Math.floor(Math.random() * 2 ** 32) };
+    const config = { noms, couleurs: couleursPartie, graine: Math.floor(Math.random() * 2 ** 32) };
     Reseau.envoyer({ t: 'debut', ...config });
     nouvelle(config);
+  }
+
+  // Notre curseur prend notre couleur (sur ce PC : celle du joueur qui doit agir) ; en ligne, celui de l'adversaire la sienne.
+  function majCurseurs(s) {
+    const ici = Reseau.enLigne() ? Reseau.moi() : acteur(s);
+    Curseurs.couleur(couleurJoueur(couleursPartie[ici])?.vive);
+    if (Reseau.enLigne()) Curseurs.adverse({ couleur: couleurJoueur(couleursPartie[1 - ici])?.vive, nom: s.joueurs[1 - ici].nom });
   }
 
   // ---------- Animations ----------
@@ -582,7 +598,7 @@
 
   // 1. le livre des noms ; 2. le plateau nu ; 3. les plaques des noms ; 4. les tapis qui se déroulent ;
   // 5. cartes, piste et pièces qui tombent en cascade ; 6. l'annonce du premier joueur. Le jeu s'ouvre ensuite.
-  // config : { noms, graine } pour enchaîner directement sur une partie en ligne déjà convenue.
+  // config : { noms, couleurs, graine } pour enchaîner directement sur une partie en ligne déjà convenue.
   async function nouvelle(config = null) {
     selection = null;
     const ici = ++partie;
@@ -596,13 +612,15 @@
     fermerModale();
     $('#statut').innerHTML = '';
     Table3D.introPreparer();
-    const { noms, graine } = config || await choisirPartie();
+    const { noms, couleurs, graine } = config || await choisirPartie();
     if (ici !== partie) return;
+    couleursPartie = couleurs && couleurs.every(couleurJoueur) ? couleurs : ['bleu', 'rouge'];
     const s = Jeu.nouvellePartie(noms, graine);
     s.evenements.length = 0;
     // En ligne, chacun est assis de son côté de la table dès l'animation de début.
     const cote = Reseau.enLigne() ? Reseau.moi() : 0;
     Table3D.asseoir(cote);
+    majCurseurs(s);
     // Le panneau de test n'existe que pour la partie « tic » contre « tac », sur un seul écran.
     const testeurs = !Reseau.enLigne() && noms[0].toLowerCase() === 'tic' && noms[1].toLowerCase() === 'tac';
     $('#btn-debug').hidden = !testeurs;
@@ -611,7 +629,7 @@
     renderJournal(s);
     await Table3D.introPlateau();
     await Table3D.introBandeaux(noms);
-    await Table3D.introTapis();
+    await Table3D.introTapis(couleursPartie.map((c) => couleurJoueur(c).tapis));
     await Table3D.introDetails(s, cote);
     await annoncer(s.joueurs[s.courant].nom);
     if (ici !== partie) return;
@@ -629,17 +647,22 @@
 
   // ---------- Choix du mode de jeu ----------
 
-  let attenteDebut = null; // invité connecté : reçoit le signal de départ de l'hôte
+  let attenteDebut = null; // invité, livre ouvert : reçoit le signal de départ de l'hôte
+  let surLivre = null;     // livre ouvert en ligne : reçoit l'état de la page de l'adversaire
+  let livreAdverse = null; // dernier état reçu de sa page (il peut écrire avant que notre livre soit ouvert)
+  let livreQuitte = null;  // livre ouvert en ligne : l'adversaire est parti
 
   const nettoyerNom = (v) => v.replace(/[<>&"]/g, '').trim().slice(0, 16);
 
-  // Sur ce PC (le livre des noms), ou en ligne : créer une partie et donner son code, ou rejoindre avec un code.
+  // Sur ce PC, ou en ligne : créer une partie et donner son code, ou rejoindre avec un code.
+  // Dans tous les cas, les noms et les couleurs s'écrivent ensuite dans le livre des noms.
   function choisirPartie() {
     Reseau.quitter();
     return new Promise((fini) => {
-      const menu = () => {
+      const menu = (message = '') => {
         const m = ouvrirModale(`
           <h2>Nouvelle partie</h2>
+          ${message ? `<p class="en-ligne-etat erreur">${message}</p>` : ''}
           <div class="choix-liste">
             <button class="tuile" data-mode="local"><b>Sur ce PC</b><span>Deux joueurs sur le même écran, chacun son tour.</span></button>
             <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
@@ -652,9 +675,20 @@
           if (mode === 'local') {
             Reseau.quitter();
             fermerModale();
-            livreDesNoms().then((noms) => fini({ noms }));
+            livreDesNoms().then(fini);
           } else formulaire(mode);
         }));
+      };
+
+      // Les deux navigateurs sont reliés : chacun ouvre le livre et y écrit sur sa page.
+      const ouvrirLivre = () => {
+        fermerModale();
+        livreAdverse = null;
+        livreDesNoms({ enLigne: true }).then((r) => {
+          if (r) return fini(r);
+          Reseau.quitter();
+          menu('Ton adversaire a quitté la partie.');
+        });
       };
 
       const formulaire = (mode) => {
@@ -663,52 +697,25 @@
           <h2>${creer ? 'Créer une partie en ligne' : 'Rejoindre une partie'}</h2>
           <form class="en-ligne">
             ${creer ? '<div class="en-ligne-code" role="status"></div>' : ''}
-            <label>Ton nom <input name="nom" type="text" maxlength="16" spellcheck="false" autocomplete="off" required></label>
             ${creer ? '' : `<label>Code de la partie <input name="code" class="code" type="text" maxlength="${Reseau.LONGUEUR_CODE}" spellcheck="false" autocomplete="off" required></label>`}
-            <p class="en-ligne-etat" role="status"></p>
+            <p class="en-ligne-etat" role="status">${creer ? '<span class="attente">En attente de ton adversaire…</span>' : ''}</p>
             <div class="boutons">
               <button type="button" data-retour>Retour</button>
-              <button type="submit">${creer ? 'Prêt' : 'Rejoindre'}</button>
+              ${creer ? '' : '<button type="submit">Rejoindre</button>'}
             </div>
           </form>`);
         const form = $('form', m);
         const etat = $('.en-ligne-etat', m);
-        const valider = $('[type="submit"]', m);
         let actif = true;   // le formulaire est encore à l'écran
-        try { form.nom.value = localStorage.getItem('nom-en-ligne') || ''; } catch { /* stockage indisponible */ }
-        (form.nom.value ? form.code || form.nom : form.nom).focus();
-        $('[data-retour]', m).addEventListener('click', () => { actif = false; attenteDebut = null; Reseau.quitter(); menu(); });
-
-        const verrouiller = (oui) => {
-          form.querySelectorAll('input').forEach((i) => { i.disabled = oui; });
-          valider.disabled = oui;
-        };
-        const echec = (err) => {
-          if (!actif) return;
-          attenteDebut = null;
-          etat.classList.add('erreur');
-          etat.textContent = err.message;
-          verrouiller(false);
-        };
+        $('[data-retour]', m).addEventListener('click', () => { actif = false; Reseau.quitter(); menu(); });
 
         // Hôte : le code s'affiche aussitôt (son enregistrement se termine en arrière-plan) ;
-        // la partie part quand son nom est validé et que l'adversaire est là.
-        let nomHote = null;
-        let nomInvite = null;
-        const lancer = () => {
-          if (!actif || nomHote === null || nomInvite === null) return;
-          actif = false;
-          const noms = [nomHote, nettoyerNom(String(nomInvite)) || 'Joueur 2'];
-          const graine = Math.floor(Math.random() * 2 ** 32);
-          Reseau.envoyer({ t: 'debut', noms, graine });
-          fermerModale();
-          fini({ noms, graine });
-        };
+        // le livre s'ouvre dès que l'adversaire est là.
         const afficherCode = () => {
-          const code = Reseau.creer((nom) => {
-            nomInvite = nom || '';
-            if (nomHote === null) etat.textContent = `${nettoyerNom(String(nomInvite)) || 'Ton adversaire'} est arrivé : valide ton nom !`;
-            lancer();
+          const code = Reseau.creer(() => {
+            if (!actif) return;
+            actif = false;
+            ouvrirLivre();
           });
           const zone = $('.en-ligne-code', m);
           zone.innerHTML = `Envoie ce code à ton adversaire :
@@ -727,34 +734,30 @@
             $('[data-reessayer]', zone).addEventListener('click', () => { Reseau.quitter(); afficherCode(); });
           });
         };
-        if (creer) afficherCode();
+        if (creer) return afficherCode();
 
+        form.code.focus();
+        const valider = $('[type="submit"]', m);
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
-          const nom = nettoyerNom(form.nom.value);
-          if (!nom) return form.nom.focus();
-          try { localStorage.setItem('nom-en-ligne', nom); } catch { /* stockage indisponible */ }
-          verrouiller(true);
+          form.code.disabled = true;
+          valider.disabled = true;
           etat.classList.remove('erreur');
-          if (creer) {
-            nomHote = nom;
-            etat.innerHTML = '<span class="attente">En attente de ton adversaire…</span>';
-            return lancer();
-          }
           etat.textContent = 'Connexion…';
-          attenteDebut = (msg) => {
-            attenteDebut = null;
-            actif = false;
-            fermerModale();
-            fini({ noms: msg.noms, graine: msg.graine });
-          };
           try {
-            await Reseau.rejoindre(form.code.value, nom, () => {
+            await Reseau.rejoindre(form.code.value, () => {
               if (actif) etat.textContent = 'Partie pas encore prête, nouvel essai…';
             });
-            if (actif) etat.textContent = 'Connecté ! La partie commence dès que ton adversaire est prêt…';
+            if (!actif) return;
+            actif = false;
+            ouvrirLivre();
           } catch (err) {
-            echec(err);
+            if (!actif) return;
+            etat.classList.add('erreur');
+            etat.textContent = err.message;
+            form.code.disabled = false;
+            valider.disabled = false;
+            form.code.focus();
           }
         });
       };
@@ -764,16 +767,23 @@
   }
 
   // Un livre s'ouvre : page de gauche pour le joueur 1, page de droite pour le joueur 2.
-  // Le curseur reste dans la case du joueur qui écrit ; Entrée ou la coche valide son nom.
-  function livreDesNoms() {
+  // Chacun écrit son nom (Entrée ou la coche le valide) et choisit sa couleur dans la palette ;
+  // une couleur prise est grisée pour l'autre. La partie part quand les deux noms et les deux couleurs sont là.
+  // Sur ce PC, les joueurs écrivent l'un après l'autre ; en ligne, chacun sur sa page, en même temps,
+  // et l'on voit l'adversaire écrire. Rend { noms, couleurs, graine? }, ou null si l'adversaire en ligne s'en va.
+  function livreDesNoms({ enLigne = false } = {}) {
+    const moi = enLigne ? Reseau.moi() : null;
     const champ = (i) => `
       <div class="page-contenu">
         <h2>Joueur ${i + 1} :</h2>
         <div class="case-nom">
-          <input data-i="${i}" type="text" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Nom du joueur ${i + 1}" ${i ? 'disabled' : ''}>
-          <button class="coche" data-i="${i}" type="button" title="Valider" aria-label="Valider le nom du joueur ${i + 1}" ${i ? 'disabled' : ''}>✓</button>
+          <input data-i="${i}" type="text" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Nom du joueur ${i + 1}" disabled>
+          <button class="coche" data-i="${i}" type="button" title="Valider" aria-label="Valider le nom du joueur ${i + 1}" disabled>✓</button>
         </div>
-        <p class="consigne">Écris ton nom, puis Entrée</p>
+        <div class="palette" data-i="${i}" role="group" aria-label="Couleur du joueur ${i + 1}">
+          ${COULEURS_JOUEURS.map((c) => `<button type="button" class="pastille" data-c="${c.id}" style="--c:${c.vive}" title="${c.nom}" aria-label="${c.nom}" disabled></button>`).join('')}
+        </div>
+        <p class="consigne"></p>
       </div>`;
     const livre = elem(`
       <div id="livre">
@@ -790,8 +800,15 @@
     const volet = $('.volet', livre);
     const champs = [0, 1].map((i) => $(`input[data-i="${i}"]`, livre));
     const coches = [0, 1].map((i) => $(`.coche[data-i="${i}"]`, livre));
+    const palettes = [0, 1].map((i) => $(`.palette[data-i="${i}"]`, livre));
+    const pages = champs.map((c) => c.closest('.page'));
     const noms = [];
+    const couleurs = [null, null];
+    const signe = [false, false];
+    const ouverte = [false, false];   // page où le joueur peut écrire et choisir
     let actif = -1;
+    let termine = false;
+    if (enLigne) pages[1 - moi].classList.add('distante');
 
     // Le curseur ne quitte pas la case du joueur qui écrit.
     livre.addEventListener('mousedown', (e) => { if (e.target !== champs[actif]) e.preventDefault(); });
@@ -801,36 +818,53 @@
 
     const demi = () => corps.offsetWidth / 4; // ferme, le livre est recentré sur sa couverture
     const ferme = (extra = '') => `translateX(${-demi()}px) ${extra}`;
+    const secouer = (el) => el.animate([
+      { transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(7px)' },
+      { transform: 'translateX(-4px)' }, { transform: 'translateX(0)' },
+    ], { duration: 350 });
+
+    // Palettes, consignes et couleur du curseur d'après l'état des deux pages.
+    const majPages = () => {
+      [0, 1].forEach((i) => {
+        palettes[i].querySelectorAll('.pastille').forEach((b) => {
+          const prise = couleurs[1 - i] === b.dataset.c;
+          b.classList.toggle('choisie', couleurs[i] === b.dataset.c);
+          b.classList.toggle('prise', prise);
+          b.disabled = !ouverte[i] || prise || (enLigne && i !== moi);
+        });
+        pages[i].style.setProperty('--encre', couleurJoueur(couleurs[i])?.vive || '#1f2a5a');
+        const consigne = $('.consigne', pages[i]);
+        const distante = enLigne && i !== moi;
+        consigne.textContent = !ouverte[i] && !signe[i] ? ''
+          : !signe[i] && !couleurs[i] ? (distante ? 'Écrit son nom…' : 'Écris ton nom, choisis ta couleur')
+          : !signe[i] ? (distante ? 'Écrit son nom…' : 'Écris ton nom, puis Entrée')
+          : !couleurs[i] ? (distante ? 'Choisit sa couleur…' : 'Choisis ta couleur')
+          : (distante ? 'Prêt !' : '');
+        pages[i].classList.toggle('consigne-visible', !!consigne.textContent);
+      });
+      const ici = enLigne ? moi : actif >= 0 ? actif : couleurs[1] ? 1 : 0;
+      Curseurs.couleur(couleurJoueur(couleurs[ici])?.vive);
+      if (enLigne) Curseurs.adverse({ couleur: couleurJoueur(couleurs[1 - moi])?.vive, nom: nettoyerNom(champs[1 - moi].value) });
+    };
+
+    const envoyerEtat = () => {
+      if (enLigne) Reseau.envoyer({ t: 'livre', nom: nettoyerNom(champs[moi].value), signe: signe[moi], couleur: couleurs[moi] });
+    };
 
     return new Promise((fini) => {
-      const activer = (i) => {
-        actif = i;
-        champs[i].disabled = false;
-        coches[i].disabled = false;
-        champs[i].closest('.page').classList.add('active');
-        champs[i].focus();
+      const nettoyer = () => {
+        termine = true;
+        surLivre = null;
+        livreQuitte = null;
+        attenteDebut = null;
       };
-      const valider = async (i) => {
-        if (i !== actif) return;
-        const nom = champs[i].value.replace(/[<>&"]/g, '').trim();
-        if (!nom) {
-          champs[i].closest('.case-nom').animate([
-            { transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(7px)' },
-            { transform: 'translateX(-4px)' }, { transform: 'translateX(0)' },
-          ], { duration: 350 });
-          return;
-        }
-        noms[i] = nom;
-        champs[i].value = nom;
-        champs[i].readOnly = true;
-        champs[i].closest('.page').classList.remove('active');
-        champs[i].closest('.page').classList.add('signee');
-        coches[i].disabled = true;
-        Sons.jouer('ecrire');
+
+      // Les deux noms sont écrits : le livre se referme puis s'envole hors du champ.
+      const fermer = async (resultat) => {
+        if (termine) return;
+        nettoyer();
         actif = -1;
-        champs[i].blur();
-        if (i === 0) return activer(1);
-        // Les deux noms sont écrits : le livre se referme puis s'envole hors du champ.
+        champs.forEach((c) => { c.readOnly = true; c.blur(); });
         await attendre(650);
         const temps = { duration: 1100, easing: 'cubic-bezier(.5, 0, .25, 1)', fill: 'forwards' };
         Sons.jouer('livreFerme', 1060);   // la couverture claque en se rabattant
@@ -845,12 +879,101 @@
           { transform: ferme('translateY(-130vh) rotateX(40deg) rotateZ(-14deg) scale(.55)') },
         ], { duration: 950, easing: 'cubic-bezier(.55, 0, .7, .4)', fill: 'forwards' }).finished;
         livre.remove();
-        fini(noms);
+        fini(resultat);
       };
-      champs.forEach((c, i) => c.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); valider(i); }
-      }));
+
+      // Tout est là ? Sur ce PC, on part ; en ligne, l'hôte tire la graine et donne le départ aux deux livres.
+      const verifier = () => {
+        if (!signe[0] || !signe[1] || !couleurs[0] || !couleurs[1] || couleurs[0] === couleurs[1]) return;
+        if (!enLigne) return fermer({ noms: [...noms], couleurs: [...couleurs] });
+        if (moi !== 0) return;
+        const config = { noms: [...noms], couleurs: [...couleurs], graine: Math.floor(Math.random() * 2 ** 32) };
+        Reseau.envoyer({ t: 'debut', ...config });
+        fermer(config);
+      };
+
+      const activer = (i) => {
+        actif = i;
+        ouverte[i] = true;
+        champs[i].disabled = false;
+        coches[i].disabled = false;
+        pages[i].classList.add('active');
+        champs[i].focus();
+        majPages();
+      };
+      const valider = (i) => {
+        if (i !== actif) return;
+        const nom = nettoyerNom(champs[i].value);
+        if (!nom) return secouer(champs[i].closest('.case-nom'));
+        noms[i] = nom;
+        signe[i] = true;
+        champs[i].value = nom;
+        champs[i].readOnly = true;
+        pages[i].classList.remove('active');
+        pages[i].classList.add('signee');
+        coches[i].disabled = true;
+        Sons.jouer('ecrire');
+        actif = -1;
+        champs[i].blur();
+        envoyerEtat();
+        if (!enLigne && i === 0) activer(1);
+        majPages();
+        if (!couleurs[i]) secouer(palettes[i]);
+        verifier();
+      };
+      const choisir = (i, id) => {
+        if (!ouverte[i] || (enLigne && i !== moi) || couleurs[1 - i] === id || termine) return;
+        couleurs[i] = id;
+        majPages();
+        envoyerEtat();
+        verifier();
+      };
+      champs.forEach((c, i) => {
+        c.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); valider(i); } });
+        c.addEventListener('input', () => { envoyerEtat(); if (enLigne) majPages(); });
+      });
       coches.forEach((b, i) => b.addEventListener('click', () => valider(i)));
+      palettes.forEach((p, i) => p.addEventListener('click', (e) => {
+        const b = e.target.closest('.pastille');
+        if (b) choisir(i, b.dataset.c);
+      }));
+
+      // En ligne : la page de l'adversaire s'écrit sous nos yeux.
+      if (enLigne) {
+        const a = 1 - moi;
+        surLivre = (msg) => {
+          if (termine) return;
+          livreAdverse = msg;
+          champs[a].value = nettoyerNom(String(msg.nom || ''));
+          if (msg.signe && !signe[a]) {
+            signe[a] = true;
+            noms[a] = champs[a].value || `Joueur ${a + 1}`;
+            pages[a].classList.add('signee');
+            Sons.jouer('ecrire');
+          }
+          const c = couleurJoueur(msg.couleur) ? msg.couleur : null;
+          couleurs[a] = c;
+          // Les deux ont pris la même couleur au même instant : l'invité cède la sienne.
+          if (c && c === couleurs[moi] && moi === 1) {
+            couleurs[moi] = null;
+            secouer(palettes[moi]);
+            envoyerEtat();
+          }
+          majPages();
+          verifier();
+        };
+        livreQuitte = () => {
+          if (termine) return;
+          nettoyer();
+          livre.remove();
+          Curseurs.adverse(null);
+          fini(null);
+        };
+        if (moi === 1) attenteDebut = (msg) => fermer({ noms: msg.noms, couleurs: msg.couleurs, graine: msg.graine });
+        ouverte[a] = true;
+        if (livreAdverse) surLivre(livreAdverse);
+      }
+      majPages();
 
       // Le livre arrive ferme, puis la couverture s'ouvre.
       volet.style.transform = 'rotateY(0deg)';
@@ -867,11 +990,12 @@
           return corps.animate([{ transform: ferme() }, { transform: 'translateX(0)' }], temps).finished;
         })
         .then(() => {
+          if (termine) return;
           volet.style.transform = 'rotateY(-180deg)';
           corps.style.transform = 'none';
           volet.getAnimations().forEach((a) => a.cancel());
           corps.getAnimations().forEach((a) => a.cancel());
-          activer(0);
+          activer(enLigne ? moi : 0);
         });
     });
   }
@@ -1049,6 +1173,7 @@
       },
     });
     brancherVues();
+    Curseurs.demarrer();
     nouvelle();
   });
 })();

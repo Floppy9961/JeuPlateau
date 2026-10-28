@@ -26,6 +26,19 @@ const CATEGORIES = {
   violet: { nom: 'Guildes',               glyphe: '♛' },
 };
 
+// Couleurs que les joueurs choisissent dans le livre des noms : vive pour le curseur et la palette, sombre pour le tapis de feutrine.
+const COULEURS_JOUEURS = [
+  { id: 'bleu',   nom: 'Bleu',   vive: '#3f7fd6', tapis: '#1e3452' },
+  { id: 'rouge',  nom: 'Rouge',  vive: '#d6463b', tapis: '#4c1f25' },
+  { id: 'vert',   nom: 'Vert',   vive: '#3fae5c', tapis: '#1d3d26' },
+  { id: 'or',     nom: 'Or',     vive: '#e0b02f', tapis: '#4a3a14' },
+  { id: 'violet', nom: 'Violet', vive: '#9659d1', tapis: '#33204a' },
+  { id: 'orange', nom: 'Orange', vive: '#ec7f2c', tapis: '#4f2a12' },
+  { id: 'cyan',   nom: 'Turquoise', vive: '#2fb8b4', tapis: '#163f40' },
+  { id: 'rose',   nom: 'Rose',   vive: '#e0619c', tapis: '#4a1c34' },
+];
+const couleurJoueur = (id) => COULEURS_JOUEURS.find((c) => c.id === id) || null;
+
 let _idCarte = 0;
 // g : { res, choix, or, pv, bat, sci, effets }
 function carte(age, categorie, name, cout, g = {}, liens = []) {

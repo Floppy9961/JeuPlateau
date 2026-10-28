@@ -4681,8 +4681,26 @@ const Table3D = (() => {
     });
   }
 
+  // Feutrine d'une autre couleur pour le tapis i (les cités prennent la couleur choisie par leur joueur).
+  function teindreTapis(i, couleur) {
+    const t = TAPIS[i];
+    if (!couleur || t.couleur === couleur) return;
+    t.couleur = couleur;
+    const ancienne = t.mesh.material.map;
+    t.mesh.material.map = texTapis(t.l, t.p, couleur, 42 + i * 7);
+    ancienne.dispose();
+    const tex = texRouleau(couleur);
+    const [cote, tranche] = t.cyl.material;
+    cote.map.dispose();
+    tranche.map.dispose();
+    cote.map = tex.cote;
+    tranche.map = tex.tranche;
+  }
+
   // Chaque tapis arrive roulé, se pose au bord de sa zone et se déroule ; le rouleau maigrit à mesure qu'il avance.
-  function introTapis() {
+  // couleurs : feutrine des deux cités (joueur 1, joueur 2).
+  function introTapis(couleurs = []) {
+    couleurs.forEach((c, i) => teindreTapis(i, c));
     return Promise.all(TAPIS.map((t, i) => {
       const long = t.axe === 'x' ? t.W : t.P;
       // Le rouleau ne parcourt que la partie visible de la toile : il s'épuise pile au bout du tapis, sans le dépasser.
@@ -5780,6 +5798,34 @@ const Table3D = (() => {
     apercu.el.style.top = `${clamp(y - h / 2, 8, r.height - h - 8)}px`;
   }
 
+  // ---------- Curseurs ----------
+
+  // Ce que montre le pointeur (coordonnées de la page) : le point du plateau visé (plan de la table) et,
+  // s'il survole une carte qui a un aperçu, la clé de cette carte. null hors de la table.
+  const planTable = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const pointPlan = new THREE.Vector3();
+  const rayonCurseur = new THREE.Raycaster();
+  const ndcCurseur = new THREE.Vector2();
+  function sousPointeur(cx, cy) {
+    if (!renderer || biblio.actif || biblio.retour) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
+    ndcCurseur.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    rayonCurseur.setFromCamera(ndcCurseur, camera);
+    if (!rayonCurseur.ray.intersectPlane(planTable, pointPlan)) return null;
+    if (Math.abs(pointPlan.x) > 12 || Math.abs(pointPlan.z) > 12) return null;
+    return { x: +pointPlan.x.toFixed(3), z: +pointPlan.z.toFixed(3), cle: !verrou && apercuSurvole() ? survol.cle : null };
+  }
+
+  // Point du plateau → coordonnées de la page (null s'il est derrière la caméra).
+  function versEcran(x, z) {
+    if (!renderer) return null;
+    const p = pointPlan.set(x, 0, z).project(camera);
+    if (p.z > 1) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  }
+
   function surRedimension() {
     const l = conteneur.clientWidth || 1;
     const h = conteneur.clientHeight || 1;
@@ -5972,6 +6018,7 @@ const Table3D = (() => {
   return {
     init, sync, vente, imageCarte, imageCarteComplete, imageCout, imageEffet,
     introPreparer, asseoir, introPlateau, introBandeaux, introTapis, introDetails,
+    sousPointeur, versEcran,
     allumerBougies, figerBougies,
     verrouiller: (v) => { verrou = v; },
     // Position du fanion sur la carte, en fraction de la carte (pour l'animation de sortie).

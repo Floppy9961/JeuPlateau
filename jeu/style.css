@@ -743,8 +743,55 @@ body.intro #aide-camera { opacity: 0; }
 }
 .coche:hover:not(:disabled) { background: radial-gradient(circle at 35% 35%, #74d48e, #2a8246); transform: scale(1.06); }
 .page.signee .coche { opacity: 1; background: radial-gradient(circle at 35% 35%, #d65a4a, #8a2218); border-color: #6a1810; }
-.consigne { margin: 0; font-size: 13px; font-style: italic; color: #7a6040; visibility: hidden; }
-.page.active .consigne { visibility: visible; }
+.consigne { margin: 0; min-height: 1.3em; font-size: 13px; font-style: italic; color: #7a6040; visibility: hidden; }
+.page.consigne-visible .consigne { visibility: visible; }
+.case-nom input { color: var(--encre, #1f2a5a); caret-color: var(--encre, #1f2a5a); transition: color .3s; }
+/* En ligne, la page de l'adversaire : on le voit écrire, sans pouvoir y toucher. */
+.page.distante .page-contenu { opacity: 1; }
+.page.distante .coche { visibility: hidden; }
+
+/* Palette des couleurs : une couleur prise par l'autre joueur est grisée. */
+.palette { display: flex; flex-wrap: wrap; gap: 7px; }
+.pastille {
+  width: 26px; height: 26px; padding: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 60%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 70%, #000));
+  border: 2px solid #6b4f2a;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, .3);
+  transition: transform .15s, box-shadow .15s, filter .2s, opacity .2s;
+}
+.pastille:hover:not(:disabled) { transform: scale(1.12); }
+.pastille.choisie { border-color: #fff8e6; box-shadow: 0 0 0 3px #3a2814, 0 3px 6px rgba(0, 0, 0, .4); transform: scale(1.1); }
+.pastille.prise { filter: grayscale(1) brightness(.85); opacity: .35; }
+.pastille.prise::after {
+  content: ''; position: absolute; inset: 45% 8%;
+  background: #3a2814; transform: rotate(-45deg); border-radius: 2px;
+}
+.pastille { position: relative; }
+.page:not(.active):not(.signee):not(.distante) .pastille { box-shadow: none; }
+
+/* Curseurs dessinés (le nôtre et celui de l'adversaire en ligne) à la place de celui du système. */
+html.curseurs-perso, html.curseurs-perso * { cursor: none !important; }
+.curseur {
+  position: fixed; left: 0; top: 0; z-index: 10000;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform;
+}
+.curseur.visible { opacity: 1; }
+.curseur-forme svg { display: block; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
+#curseur-adverse { transition: opacity .2s; z-index: 9999; }
+.curseur-nom {
+  position: absolute; left: 26px; top: 24px;
+  padding: 2px 8px; border-radius: 9px;
+  font: 700 12px/1.4 Georgia, "Palatino Linotype", serif; color: #fff;
+  white-space: nowrap;
+  background: var(--c, #6b4f2a);
+  border: 1.5px solid rgba(20, 12, 6, .8);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .4);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .5);
+}
+.nom-gauche .curseur-nom { left: auto; right: 10px; }
 
 .couverture {
   border-radius: 0 12px 12px 0;
