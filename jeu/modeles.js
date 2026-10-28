@@ -4095,9 +4095,13 @@ const Modeles = (() => {
     const cadrage = cadrer(pivot);
     const ctx = canvas.getContext('2d');
     canvas.width = canvas.height = TAILLE;
-    const tour = () => {
+    let avant = null;
+    const tour = (t) => {
       if (!canvas.isConnected) return;
-      pivot.rotation.y += 0.01;
+      // Même vitesse de rotation quel que soit le rythme de l'écran (60 Hz, 144 Hz…).
+      const k = avant === null ? 1 : Math.min(4, (t - avant) / 16.7);
+      avant = t;
+      pivot.rotation.y += 0.01 * k;
       cadrage();
       renderer.render(scene, camera);
       ctx.clearRect(0, 0, TAILLE, TAILLE);

@@ -652,9 +652,13 @@ const Icones = (() => {
     const { scene, pivot } = construire(res);
     const ctx = canvas.getContext('2d');
     canvas.width = canvas.height = TAILLE;
-    const tour = () => {
+    let avant = null;
+    const tour = (t) => {
       if (!canvas.isConnected) return;
-      if (options.tourne) pivot.rotation.y += 0.008;
+      // Même vitesse de rotation quel que soit le rythme de l'écran (60 Hz, 144 Hz…).
+      const k = avant === null ? 1 : Math.min(4, (t - avant) / 16.7);
+      avant = t;
+      if (options.tourne) pivot.rotation.y += 0.008 * k;
       renderer.render(scene, camera);
       ctx.clearRect(0, 0, TAILLE, TAILLE);
       ctx.drawImage(renderer.domElement, 0, 0);

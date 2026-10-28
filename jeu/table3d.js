@@ -28,6 +28,7 @@ const Table3D = (() => {
   let glisse = null;
   let appui = null;
   let avant = performance.now();
+  let soleil;
   let pion, piste, plateauGroupe, jetons = [], pieces = [];
   const versCamera = new THREE.Vector3();
   let verrou = false;           // pendant l'animation de début de partie : aucune interaction
@@ -1589,8 +1590,11 @@ const Table3D = (() => {
   function init(el, options = {}) {
     conteneur = el;
     surClic = options.onClic || null;
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // Sur un portable à deux cartes graphiques, on demande la plus puissante. Sur un écran très fin
+    // (2 pixels par point ou plus), l'anticrénelage coûte cher pour un gain à peine visible.
+    renderer = new THREE.WebGLRenderer({ antialias: devicePixelRatio < 2, powerPreference: 'high-performance' });
+    qualite.niveau = lireNiveauQualite();
+    renderer.setPixelRatio(ratioQualite());
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // Les ombres ne sont recalculées que quand quelque chose bouge sur la table (voir boucle).
@@ -1614,10 +1618,10 @@ const Table3D = (() => {
     const lustre = new THREE.SpotLight(0xffd9a8, 0.45, 0, 0.62, 0.6, 0);
     lustre.position.set(1, 30, 3);
     scene.add(lustre, lustre.target);
-    const soleil = new THREE.DirectionalLight(0xffe7c4, 0.6);
+    soleil = new THREE.DirectionalLight(0xffe7c4, 0.6);
     soleil.position.set(4, 12, 6);
     soleil.castShadow = true;
-    soleil.shadow.mapSize.set(2048, 2048);
+    soleil.shadow.mapSize.setScalar(tailleOmbres());
     Object.assign(soleil.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
     soleil.shadow.bias = -0.0004;
     soleil.shadow.normalBias = 0.02;
@@ -1637,6 +1641,7 @@ const Table3D = (() => {
     cam.R = VUES[vue].R;
     cam.vise.copy(viseVue(VUES[vue]));
     new ResizeObserver(surRedimension).observe(el);
+    addEventListener('resize', surRedimension);   // changement d'écran ou de zoom, même à taille égale
     brancherSouris(renderer.domElement);
     requestAnimationFrame(boucle);
     demarrerHorloge();
@@ -4349,10 +4354,17 @@ const Table3D = (() => {
         const e = c.etiquette;
         pointEcran.set(0, c.hauteur * 0.5, 0).applyMatrix4(c.support.matrixWorld).project(camera);
         const visible = !cache && g.visible && pointEcran.z < 1 && Math.abs(pointEcran.x) < 1.05 && Math.abs(pointEcran.y) < 1.05;
+        // On n'écrit dans la page que ce qui a changé : sinon le navigateur recalcule les styles à chaque image.
+        const st = visible
+          ? `translate(${((pointEcran.x + 1) / 2 * larg).toFixed(1)}px, ${((1 - pointEcran.y) / 2 * haut).toFixed(1)}px) translate(-50%, -50%)|${police}`
+          : 'cache';
+        if (e._st === st) continue;
+        e._st = st;
         e.style.display = visible ? '' : 'none';
         if (!visible) continue;
-        e.style.transform = `translate(${((pointEcran.x + 1) / 2 * larg).toFixed(1)}px, ${((1 - pointEcran.y) / 2 * haut).toFixed(1)}px) translate(-50%, -50%)`;
-        e.style.fontSize = police;
+        const [tr, fs] = st.split('|');
+        e.style.transform = tr;
+        e.style.fontSize = fs;
       }
     });
   }
@@ -5733,7 +5745,8 @@ const Table3D = (() => {
         voulu.dPol = clamp(glisse.pol - (e.clientY - glisse.y) * 0.005, POL_MIN - polaireBase(), POL_MAX - polaireBase());
         return;
       }
-      viser(e);
+      // Une souris rapide envoie bien plus d'événements que d'images : on ne vise qu'une fois par image.
+      aViser = e;
     });
     const relacher = (e) => {
       if (e.button === 2 && glisse) {
@@ -5757,11 +5770,14 @@ const Table3D = (() => {
     cv.addEventListener('pointerup', relacher);
     cv.addEventListener('pointercancel', relacher);
     cv.addEventListener('pointerleave', () => {
+      aViser = null;
       if (!glisse) survol = null;
       biblio.survol = null;
       biblio.carte = null;
     });
   }
+
+  let aViser = null;   // dernier mouvement de la souris, pas encore traité
 
   // Cartes accessibles du marché (cliquables), cartes face visible et bâtiments des deux cités (survol : aperçu de la carte).
   function viser(e) {
@@ -5869,6 +5885,8 @@ const Table3D = (() => {
   function surRedimension() {
     const l = conteneur.clientWidth || 1;
     const h = conteneur.clientHeight || 1;
+    // La fenêtre a pu passer sur un autre écran, plus ou moins fin.
+    renderer.setPixelRatio(ratioQualite());
     renderer.setSize(l, h);
     camera.aspect = l / h;
     camera.updateProjectionMatrix();
@@ -5932,9 +5950,81 @@ const Table3D = (() => {
   let derniereImage = 0;
 
   function boucle(maintenant) {
+    mesurerQualite(maintenant);
     derniereImage = performance.now();
     avancer(maintenant, true);
     requestAnimationFrame(boucle);
+  }
+
+  // ---------- Qualité adaptative ----------
+  // La finesse de l'image suit ce que la machine tient : si les images arrivent trop lentement, on dessine
+  // moins de pixels (et des ombres moins fines) ; si elles arrivent au rythme de l'écran, on remonte.
+  // Un niveau qui a déjà ramé deux fois n'est plus retenté. Si baisser n'a rien changé (écran à 30 Hz,
+  // ou c'est le processeur qui peine), on revient en arrière et on ne descend plus.
+  const NIVEAUX = [1, 0.85, 0.72, 0.6, 0.5];   // fraction de la finesse maximale de l'écran
+  const qualite = {
+    niveau: 0, debut: 0, somme: 0, n: 0, precedente: null, bloque: false,
+    echecs: NIVEAUX.map(() => 0), rapide: 0, attente: performance.now() + 3000,
+  };
+  const ratioQualite = () => Math.max(0.5, Math.min(devicePixelRatio, 2) * NIVEAUX[qualite.niveau]);
+  const tailleOmbres = () => (qualite.niveau >= 3 ? 1024 : 2048);
+
+  function lireNiveauQualite() {
+    try {
+      const n = +localStorage.getItem('qualite3d');
+      return Number.isInteger(n) && n >= 0 && n < NIVEAUX.length ? n : 0;
+    } catch { return 0; }
+  }
+
+  function changerQualite(niveau, maintenant) {
+    const ombresAvant = tailleOmbres();
+    qualite.niveau = niveau;
+    renderer.setPixelRatio(ratioQualite());
+    renderer.setSize(conteneur.clientWidth || 1, conteneur.clientHeight || 1);
+    if (tailleOmbres() !== ombresAvant) {
+      soleil.shadow.mapSize.setScalar(tailleOmbres());
+      if (soleil.shadow.map) { soleil.shadow.map.dispose(); soleil.shadow.map = null; }
+      renderer.shadowMap.needsUpdate = true;
+    }
+    qualite.attente = maintenant + 1000;   // le temps que tout se stabilise
+    try { localStorage.setItem('qualite3d', String(niveau)); } catch { /* stockage indisponible */ }
+  }
+
+  function mesurerQualite(maintenant) {
+    const dt = maintenant - derniereImage;
+    // Retour d'un autre onglet, gros chargement ponctuel : ce n'est pas le rythme normal.
+    if (maintenant < qualite.attente || !derniereImage || dt > 250) { qualite.debut = maintenant; qualite.somme = qualite.n = 0; return; }
+    qualite.somme += dt;
+    qualite.n++;
+    if (maintenant - qualite.debut < 1500) return;
+    const moy = qualite.somme / qualite.n;
+    qualite.debut = maintenant;
+    qualite.somme = qualite.n = 0;
+
+    const p = qualite.precedente;
+    qualite.precedente = null;
+    // La dernière baisse n'a presque rien fait gagner : la finesse n'est pas en cause.
+    if (p && p.baisse && moy > p.moy * 0.92) {
+      qualite.bloque = true;
+      changerQualite(p.niveau, maintenant);
+      return;
+    }
+    const lent = moy > 21;          // moins de ~48 images par seconde
+    const fluide = moy < 18;        // au rythme d'un écran à 60 Hz ou mieux
+    if (lent && !qualite.bloque && qualite.niveau < NIVEAUX.length - 1) {
+      qualite.echecs[qualite.niveau]++;
+      qualite.precedente = { niveau: qualite.niveau, moy, baisse: true };
+      qualite.rapide = 0;
+      changerQualite(qualite.niveau + 1, maintenant);
+    } else if (fluide && qualite.niveau > 0 && qualite.echecs[qualite.niveau - 1] < 2) {
+      // Quelques secondes bien fluides avant de remonter d'un cran.
+      if (++qualite.rapide >= 3) {
+        qualite.rapide = 0;
+        changerQualite(qualite.niveau - 1, maintenant);
+      }
+    } else {
+      qualite.rapide = 0;
+    }
   }
 
   // Page en arrière-plan (autre onglet, fenêtre réduite ou masquée) : le navigateur suspend requestAnimationFrame.
@@ -6045,6 +6135,11 @@ const Table3D = (() => {
     if (!dessiner) {
       ombresSales = true;   // à recalculer au retour sur la page
       return;
+    }
+    if (aViser) {
+      const e = aViser;
+      aViser = null;
+      if (!verrou && !glisse && !biblio.actif) viser(e);
     }
     majApercu();
     majBandeaux();

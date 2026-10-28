@@ -133,9 +133,13 @@ const Curseurs = (() => {
     requestAnimationFrame(boucle);
     // La caméra peut bouger sans que la souris bouge : ce qui est visé est recalculé régulièrement.
     if (t - dernierEnvoi > ENVOI) {
+      moi.bouge = false;
       const v = majMoi();
       if (Reseau.enLigne()) envoyer(v);
       else dernierEnvoi = t;
+    } else if (moi.bouge) {
+      moi.bouge = false;
+      majMoi();
     }
     majAdverse();
   }
@@ -179,7 +183,9 @@ const Curseurs = (() => {
       const dialogue = sousDialogue();
       document.documentElement.classList.toggle('curseurs-perso', !dialogue);
       moi.el.classList.toggle('visible', !dialogue);
-      majMoi();
+      // La flèche suit tout de suite ; ce qu'elle vise (plus coûteux) est cherché une fois par image.
+      placer(moi, moi.x, moi.y, moi.forme);
+      moi.bouge = true;
     }, { capture: true, passive: true });
     document.documentElement.addEventListener('mouseleave', () => {
       moi.dedans = false;
