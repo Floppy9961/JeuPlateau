@@ -33,7 +33,10 @@ body {
   grid-template-columns: 1fr 250px;
   grid-template-rows: auto auto 1fr auto;
   grid-template-areas: "entete entete" "hudloin journal" "scene journal" "hudpres journal";
+  transition: grid-template-columns .3s ease;
 }
+/* Journal replié : sa colonne se referme, le plateau (et tout ce qui se cale dessus) s'élargit. */
+body.journal-ferme { grid-template-columns: 1fr 0px; }
 
 button {
   font: inherit;
@@ -367,9 +370,53 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   font-size: 12px;
   background: rgba(0, 0, 0, .25);
 }
+#journal { overflow-x: hidden; transition: padding .3s ease, border-color .3s ease; }
+#journal > * { width: 226px; }
+body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-color: transparent; }
 #journal h3 { margin: 0 0 4px; font-size: 13px; color: var(--texte-doux); text-transform: uppercase; letter-spacing: .08em; }
 #journal p { margin: 0 0 5px; color: var(--texte-doux); }
 #journal p:first-of-type { color: var(--texte); }
+#journal b { font-weight: 700; }
+.jn-j0 { color: #6fa8f2; }
+.jn-j1 { color: #f0766a; }
+.jn-achat { color: #63c977; }
+.jn-vente { color: #e8574c; }
+.jn-construction { color: #c48a57; }
+.jn-m { color: var(--accent); }
+.jn-c-marron { color: #c48a57; }
+.jn-c-gris { color: #b4b8c0; }
+.jn-c-bleu { color: #6fa8f2; }
+.jn-c-vert { color: #63c977; }
+.jn-c-jaune { color: #ecc544; }
+.jn-c-rouge { color: #ee6458; }
+.jn-c-violet { color: #b993e6; }
+/* Événements : changement d'Âge, rejeu, pillage, fin de partie */
+#journal p.jn-special { margin: 8px 0; padding: 5px 8px; border-radius: 6px; color: var(--texte); text-align: center; font-weight: 600; }
+#journal p.jn-age {
+  color: #1d1a16; background: linear-gradient(90deg, #b8862f, var(--accent), #b8862f);
+  text-transform: uppercase; letter-spacing: .06em; font-weight: 800;
+}
+#journal p.jn-age b { color: #1d1a16; text-shadow: none; }
+#journal p.jn-rejoue { background: rgba(185, 147, 230, .16); border: 1px solid #b993e6; color: #e2d2f7; }
+#journal p.jn-rejoue::before { content: "↻ "; color: #b993e6; font-weight: 800; }
+#journal p.jn-pillage { background: rgba(232, 87, 76, .14); border: 1px solid #e8574c; }
+#journal p.jn-pillage::before { content: "⚔ "; color: #e8574c; }
+#journal p.jn-fin { background: rgba(240, 195, 106, .18); border: 2px solid var(--accent); font-size: 13px; }
+#journal p.jn-partie { border: 1px dashed var(--bord); color: var(--texte-doux); font-weight: 400; }
+
+/* Flèche discrète collée au bord gauche du journal (bord droit du plateau), pour le replier ou le rouvrir */
+#journal-fleche {
+  position: fixed; z-index: 60;   /* au-dessus des fenêtres de choix : le journal reste accessible */
+  right: var(--jeu-d, 250px); top: var(--jeu-cy, 50%);
+  transform: translateY(-50%);
+  width: 16px; height: 46px; padding: 0;
+  border-radius: 8px 0 0 8px; border-right: none;
+  background: rgba(20, 16, 12, .55); color: var(--texte-doux);
+  font-size: 15px; line-height: 1;
+  opacity: .55;
+  transition: opacity .2s, background .2s;
+}
+#journal-fleche:hover { opacity: 1; background: var(--panneau-2); }
 
 /* ---------- Debug ---------- */
 
@@ -549,6 +596,9 @@ body.biblio #modale { visibility: hidden; }
 @media (max-width: 1100px) {
   body { grid-template-columns: 1fr; grid-template-areas: "entete" "hudloin" "scene" "hudpres"; }
   #btn-journal { display: inline-block; }
+  #journal-fleche { display: none; }
+  body.journal-ferme { grid-template-columns: 1fr; }
+  body.journal-ferme #journal { padding: 12px; border-left-color: var(--bord); }
   #journal {
     position: fixed; top: 50px; right: 0; bottom: 0; width: 270px; z-index: 40;
     background: var(--panneau);

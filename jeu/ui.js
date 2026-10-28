@@ -238,7 +238,8 @@
   }
 
   function renderJournal(s) {
-    $('#journal').innerHTML = '<h3>Journal</h3>' + s.journal.slice(0, 60).map((l) => `<p>${l}</p>`).join('');
+    $('#journal').innerHTML = '<h3>Journal</h3>' + s.journal.slice(0, 60)
+      .map((l) => `<p${l.genre ? ` class="jn-special jn-${l.genre}"` : ''}>${l.msg}</p>`).join('');
   }
 
   // ---------- Fenêtres de choix ----------
@@ -728,6 +729,19 @@
   document.querySelectorAll('[data-debug]').forEach((b) => b.addEventListener('click', () => debug(b.dataset.debug, Number(b.dataset.n))));
   $('#debug-or').addEventListener('keydown', (e) => { if (e.key === 'Enter') debug('fixerOr'); });
   $('#btn-journal').addEventListener('click', () => document.body.classList.toggle('journal-ouvert'));
+  // Petite flèche au bord du journal : le replie (le plateau prend toute la largeur) ou le rouvre. Retenu d'une visite à l'autre.
+  const fleche = $('#journal-fleche');
+  const replierJournal = (ferme) => {
+    document.body.classList.toggle('journal-ferme', ferme);
+    fleche.textContent = ferme ? '‹' : '›';
+    fleche.title = ferme ? 'Afficher le journal' : 'Masquer le journal';
+    fleche.setAttribute('aria-expanded', String(!ferme));
+    try { localStorage.setItem('journal-ferme', ferme ? '1' : '0'); } catch { /* stockage indisponible */ }
+  };
+  let journalFerme = false;
+  try { journalFerme = localStorage.getItem('journal-ferme') === '1'; } catch { /* stockage indisponible */ }
+  replierJournal(journalFerme);
+  fleche.addEventListener('click', () => replierJournal(!document.body.classList.contains('journal-ferme')));
   $('#btn-nouvelle').addEventListener('click', () => {
     if (confirm('Abandonner la partie en cours ?')) nouvelle();
   });

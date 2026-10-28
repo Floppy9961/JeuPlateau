@@ -37,7 +37,13 @@ const Jeu = (() => {
     return a;
   };
   const nom = (ji) => s.joueurs[ji].nom;
-  const log = (msg) => s.journal.unshift(msg);
+  // Journal : chaque ligne est du HTML ; genre : '' (action d'un joueur) ou un événement à faire ressortir
+  // ('partie', 'age', 'rejoue', 'pillage', 'fin').
+  const log = (msg, genre = '') => s.journal.unshift({ msg, genre });
+  const J = (ji) => `<b class="jn-j${ji}">${nom(ji)}</b>`;                         // nom du joueur, bleu ou rouge
+  const A = (mot, sorte) => `<span class="jn-${sorte}">${mot}</span>`;              // achète / vend / construit
+  const C = (c) => `<b class="jn-c jn-c-${c.categorie}">${c.name}</b>`;            // carte, à sa couleur
+  const M = (n) => `<b class="jn-m">${n}</b>`;                                      // monument ou découverte
   const evt = (e) => s.evenements.push(e);
 
   // ---------- Mise en place ----------
@@ -66,7 +72,7 @@ const Jeu = (() => {
     // Le marché de l'Âge I est posé dès le début, face cachée : il se révèle une fois les monuments choisis.
     distribuer(1, true);
     s.draft.offre = s.draft.pioche.splice(0, DRAFT_MANCHE);
-    log('Nouvelle partie : chaque joueur choisit 4 monuments.');
+    log('Nouvelle partie : chaque joueur choisit 4 monuments.', 'partie');
     return s;
   }
 
@@ -75,7 +81,7 @@ const Jeu = (() => {
     const ji = ORDRE_DRAFT[s.draft.pos];
     const [def] = s.draft.offre.splice(i, 1);
     s.joueurs[ji].monuments.push({ def, construites: 0, cartes: [] });
-    log(`${nom(ji)} choisit ${def.nom}.`);
+    log(`${J(ji)} choisit ${M(def.nom)}.`);
     s.draft.pos++;
     if (s.draft.pos >= ORDRE_DRAFT.length) {
       demarrerAge(1, 0);
@@ -115,7 +121,7 @@ const Jeu = (() => {
     s.courant = premier;
     s.phase = 'jeu';
     evt({ type: 'nouvelAge', age });
-    log(`— Âge ${['', 'I', 'II', 'III'][age]} — ${nom(premier)} commence.`);
+    log(`Âge ${['', 'I', 'II', 'III'][age]} — ${J(premier)} commence`, 'age');
   }
 
   // ---------- Calculs ----------
@@ -239,7 +245,7 @@ const Jeu = (() => {
     if (c.commerce) {
       gagnerOr(1 - ji, c.commerce);
       const detail = Object.entries(c.achats).map(([r, n]) => `${n} ${RESSOURCE_INFO[r].nom.toLowerCase()}`).join(', ');
-      log(`${nom(ji)} achète ${detail} à ${nom(1 - ji)} (${c.commerce} pièce(s)).`);
+      log(`${J(ji)} ${A('achète', 'achat')} ${detail} à ${J(1 - ji)} (${c.commerce} pièce(s)).`);
     }
   }
 
@@ -257,7 +263,7 @@ const Jeu = (() => {
     });
     if (g.science && compterSymbole(j, g.science) % 2 === 0) {
       s.decouvertesEnAttente++;
-      log(`${nom(ji)} réunit une paire ${SYMBOLES[g.science]} : une découverte !`);
+      log(`${J(ji)} réunit une paire ${SYMBOLES[g.science]} : une découverte !`);
     }
   }
 
@@ -271,7 +277,7 @@ const Jeu = (() => {
       if (e.type === 'adversairePerd') gagnerOr(1 - ji, -e.n);
       if (e.type === 'defausseAdverse') {
         if (s.joueurs[1 - ji].cartes.some((c) => e.couleurs.includes(c.categorie))) s.choixEnAttente.push({ type: 'defausseAdverse', couleurs: e.couleurs });
-        else log(`${nom(1 - ji)} n'a aucune carte à défausser.`);
+        else log(`${J(1 - ji)} n'a aucune carte à défausser.`);
       }
       if (e.type === 'construireDefausse') {
         if (s.defausse.length) s.choixEnAttente.push({ type: 'construireDefausse' });
@@ -300,11 +306,11 @@ const Jeu = (() => {
       const adv = s.joueurs[1 - ji];
       adv.cartes.splice(adv.cartes.indexOf(carte), 1);
       s.defausse.push(carte);
-      log(`${nom(ji)} fait défausser ${carte.name} à ${nom(1 - ji)}.`);
+      log(`${J(ji)} fait défausser ${C(carte)} à ${J(1 - ji)}.`);
     } else {
       s.defausse.splice(s.defausse.indexOf(carte), 1);
       s.joueurs[ji].cartes.push(carte);
-      log(`${nom(ji)} construit gratuitement ${carte.name} depuis la défausse.`);
+      log(`${J(ji)} ${A('construit', 'construction')} gratuitement ${C(carte)} depuis la défausse.`);
       appliquerGainCarte(ji, carte);
     }
     continuer();
@@ -340,14 +346,14 @@ const Jeu = (() => {
       payer(ji, c);
       retirerCarte(r, k);
       j.cartes.push(carte);
-      log(`${nom(ji)} construit ${carte.name}${c.gratuit ? ' gratuitement (chaînage)' : ''}.`);
+      log(`${J(ji)} ${A('construit', 'construction')} ${C(carte)}${c.gratuit ? ' gratuitement (chaînage)' : ''}.`);
       appliquerGainCarte(ji, carte);
     } else if (action === 'vendre') {
       const n = prixVente(ji);
       retirerCarte(r, k);
       s.defausse.push(carte);
       gagnerOr(ji, n);
-      log(`${nom(ji)} vend ${carte.name} pour ${n} pièces.`);
+      log(`${J(ji)} ${A('vend', 'vente')} ${C(carte)} pour ${n} pièces.`);
     } else if (action === 'monument') {
       const m = j.monuments[mi];
       if (!m || m.construites >= m.def.etapes.length) return false;
@@ -358,7 +364,7 @@ const Jeu = (() => {
       retirerCarte(r, k);
       m.cartes.push(carte);
       m.construites++;
-      log(`${nom(ji)} bâtit ${m.def.nom}.`);
+      log(`${J(ji)} ${A('bâtit', 'construction')} ${M(m.def.nom)} avec ${C(carte)}.`);
       appliquerGainImmediat(ji, et.gain);
       effetsActifs(j).filter((e) => e.type === 'orParNouvelleEtape').forEach((e) => gagnerOr(ji, e.n));
       evt({ type: 'etape', joueur: ji, monument: mi });
@@ -376,7 +382,7 @@ const Jeu = (() => {
     s.joueurs[ji].decouvertes.push(d);
     if (s.decouvertesPile.length) s.decouvertesVisibles.push(s.decouvertesPile.shift());
     s.decouvertesEnAttente--;
-    log(`${nom(ji)} obtient la découverte ${d.nom}.`);
+    log(`${J(ji)} obtient la découverte ${M(d.nom)}.`);
     appliquerGainImmediat(ji, d);
     continuer();
     return true;
@@ -401,7 +407,7 @@ const Jeu = (() => {
     }
     s.decouvertesEnAttente = 0;
     if (s.pyramide.every((rangee) => rangee.every((e) => !e))) return finAge();
-    if (s.rejouer) log(`${nom(s.courant)} rejoue.`);
+    if (s.rejouer) log(`${J(s.courant)} rejoue !`, 'rejoue');
     else s.courant = 1 - s.courant;
     s.rejouer = false;
     s.phase = 'jeu';
@@ -416,19 +422,19 @@ const Jeu = (() => {
       if (apres >= seuil && !s.militaire.pillages['+' + seuil]) {
         s.militaire.pillages['+' + seuil] = true;
         gagnerOr(1, -perte);
-        log(`${nom(1)} est pillé : -${perte} pièces.`);
+        log(`${J(1)} est pillé : −${perte} pièces`, 'pillage');
       }
       if (apres <= -seuil && !s.militaire.pillages['-' + seuil]) {
         s.militaire.pillages['-' + seuil] = true;
         gagnerOr(0, -perte);
-        log(`${nom(0)} est pillé : -${perte} pièces.`);
+        log(`${J(0)} est pillé : −${perte} pièces`, 'pillage');
       }
     }
   }
 
   function finAge() {
     const [a, b] = s.joueurs.map((j) => j.boucliersAge);
-    log(`Fin de l'Âge ${['', 'I', 'II', 'III'][s.age]} : boucliers ${a} contre ${b}.`);
+    log(`Fin de l'Âge ${['', 'I', 'II', 'III'][s.age]} — boucliers ${a} contre ${b}`, 'age');
     if (a !== b) deplacerPion(a - b);
     const pos = s.militaire.pos;
     if (Math.abs(pos) >= SEUIL_CAPITALE) return terminer(pos > 0 ? 0 : 1, 'militaire');
@@ -495,7 +501,7 @@ const Jeu = (() => {
     s.fin = { type, gagnant, scores };
     s.phase = 'fin';
     const libelle = { militaire: 'suprématie militaire', savoir: 'suprématie du Savoir', civile: 'décompte des points' }[type];
-    log(gagnant === null ? 'Égalité parfaite !' : `${nom(gagnant)} gagne par ${libelle} !`);
+    log(gagnant === null ? 'Égalité parfaite !' : `${J(gagnant)} gagne par ${libelle} !`, 'fin');
   }
 
   return {

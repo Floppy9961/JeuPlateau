@@ -1317,6 +1317,8 @@ const Table3D = (() => {
   // Tapis de feutrine : grain, creux ombré, double filet doré, losanges aux coins.
   // La toile déborde de MARGE_TAPIS autour du feutre pour loger le filet.
   const MARGE_TAPIS = 0.16;
+  // Partie visible de la toile au-delà du feutre : le filet extérieur et les losanges des coins (20 px à 190 px par unité).
+  const BORD_TAPIS = 0.11;
   const S_TAPIS = 160;
 
   function texTapis(l, p, couleur, graine) {
@@ -2972,7 +2974,9 @@ const Table3D = (() => {
       const tex = texRouleau(t.couleur);
       const cote = new THREE.MeshStandardMaterial({ map: tex.cote, roughness: 0.9 });
       const tranche = new THREE.MeshStandardMaterial({ map: tex.tranche, roughness: 0.9 });
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, t.axe === 'x' ? P : W, 28), [cote, tranche, tranche]);
+      // Aussi large que le tapis visible (feutre et filets), pas que la toile et sa marge transparente.
+      const largeur = (t.axe === 'x' ? t.p : t.l) + 2 * BORD_TAPIS;
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, largeur, 28), [cote, tranche, tranche]);
       cyl.castShadow = true;
       if (t.axe === 'x') cyl.rotation.x = Math.PI / 2; else cyl.rotation.z = Math.PI / 2;
       const rouleau = new THREE.Group();
@@ -4211,15 +4215,21 @@ const Table3D = (() => {
   function introTapis() {
     return Promise.all(TAPIS.map((t, i) => {
       const long = t.axe === 'x' ? t.W : t.P;
-      const rc = 0.03;
+      // Le rouleau ne parcourt que la partie visible de la toile : il s'épuise pile au bout du tapis, sans le dépasser.
+      const vide = MARGE_TAPIS - BORD_TAPIS;
+      const course = long - 2 * vide;
+      const rc = 0.012;
       const r = t.rouleau;
       const poser = (p, y = 0) => {
-        const bord = derouler(t, p);
+        const bord = derouler(t, (vide + p * course) / long);
         const rr = Math.sqrt(t.r0 * t.r0 * (1 - p) + rc * rc);
         t.cyl.scale.set(rr, 1, rr);
-        if (t.axe === 'x') r.position.set(bord, rr + 0.002 + y, t.z);
-        else r.position.set(t.x, rr + 0.002 + y, bord);
-        const angle = (p * long) / ((t.r0 + rc) / 2);
+        // Le rouleau reste entre les deux bouts du tapis : il part en s'appuyant sur le début,
+        // et finit son bord avant aligné sur la fin, sans la dépasser.
+        const c = bord + t.sens * rr * (1 - 2 * p);
+        if (t.axe === 'x') r.position.set(c, rr + 0.002 + y, t.z);
+        else r.position.set(t.x, rr + 0.002 + y, c);
+        const angle = (p * course) / ((t.r0 + rc) / 2);
         if (t.axe === 'x') r.rotation.set(0, 0, -t.sens * angle);
         else r.rotation.set(t.sens * angle, 0, 0);
       };
@@ -4232,7 +4242,7 @@ const Table3D = (() => {
         poser(0, k < 0.75 ? h * (1 - (k / 0.75) ** 2) : 0.08 * Math.sin(((k - 0.75) / 0.25) * Math.PI));
       }, i * 200)
         .then(() => anim(1300 + long * 60, (k) => poser(douce(k))))
-        .then(() => anim(220, (k) => r.scale.setScalar(1 - k)))
+        .then(() => anim(160, (k) => r.scale.setScalar(1 - k)))
         .then(() => { r.visible = false; r.scale.setScalar(1); });
     }));
   }
