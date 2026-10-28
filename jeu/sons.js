@@ -28,8 +28,10 @@ const Sons = (() => {
   // (qui n'attend pas de geste de l'utilisateur) : ils sont prêts au premier son.
   const tampons = {};
   const decodeur = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
+  // La version en un seul fichier (outils/construire-jeu.js) embarque les sons : SONS_INTEGRES.
+  const integres = window.SONS_INTEGRES || {};
   for (const [nom, s] of Object.entries(SONS)) {
-    fetch(`sons/${s.fichier}.mp3`).then((r) => r.arrayBuffer())
+    fetch(integres[s.fichier] || `sons/${s.fichier}.mp3`).then((r) => r.arrayBuffer())
       .then((b) => decodeur.decodeAudioData(b))
       .then((t) => { tampons[nom] = t; })
       .catch(() => { /* fichier absent ou illisible : son muet */ });

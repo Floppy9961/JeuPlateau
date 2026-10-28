@@ -15,6 +15,8 @@
   let finale = null; // fin de partie : null, puis 'animation' (victoire.js), puis 'scores'
   let debutPartie = null; // instant où le premier tour s'ouvre
   let debugUtilise = false; // tours joués en accéléré : la durée de la partie n'est pas représentative
+  let recues = []; // en ligne : actions de l'adversaire arrivées pendant l'animation de début, jouées ensuite
+  let deconnexion = null; // en ligne : nom de l'adversaire parti
 
   const hudDe = (ji) => $(`.hud[data-joueur="${ji}"]`);
 
@@ -187,7 +189,8 @@
 
     renderStatut(s);
     // Le joueur qui doit agir est assis côté caméra : la caméra fait le tour du plateau quand il change.
-    vue = s.phase === 'choixPremier' ? s.choisisseur : s.phase === 'fin' ? (vue ?? 0) : s.courant;
+    // En ligne, chacun reste assis de son côté.
+    vue = Reseau.enLigne() ? Reseau.moi() : s.phase === 'fin' ? (vue ?? 0) : acteur(s);
     renderHud(s, vue, 'pres');
     renderHud(s, 1 - vue, 'loin');
     Table3D.sync(s, { devant: vue });
@@ -199,7 +202,7 @@
   function renderStatut(s) {
     const msg = {
       draftMonuments: () => `${s.joueurs[s.courant].nom} choisit un monument`,
-      jeu: () => `Au tour de <b>${s.joueurs[s.courant].nom}</b>`,
+      jeu: () => (Reseau.enLigne() && aMoi(s) ? '<b>À toi de jouer</b>' : `Au tour de <b>${s.joueurs[s.courant].nom}</b>`),
       decouverte: () => `${s.joueurs[s.courant].nom} choisit une découverte`,
       defausseAdverse: () => `${s.joueurs[s.courant].nom} fait défausser une carte`,
       construireDefausse: () => `${s.joueurs[s.courant].nom} puise dans la défausse`,
@@ -257,11 +260,21 @@
   }
 
   function renderModale(s) {
+    if (deconnexion) return modaleDeconnexion();
     if (enIntro) return;
-    if (s.phase === 'draftMonuments') return modaleDraft(s);
-    if (s.phase === 'decouverte') return modaleDecouverte(s);
-    if (s.phase === 'defausseAdverse' || s.phase === 'construireDefausse') return modaleChoixCarte(s);
-    if (s.phase === 'choixPremier') return modalePremier(s);
+    const choix = {
+      draftMonuments: modaleDraft, decouverte: modaleDecouverte, choixPremier: modalePremier,
+      defausseAdverse: modaleChoixCarte, construireDefausse: modaleChoixCarte,
+    }[s.phase];
+    if (choix) {
+      choix(s);
+      // En ligne, le choix de l'adversaire s'affiche aussi, mais on ne peut que regarder.
+      if (!aMoi(s)) {
+        $('#modale').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        $('#modale .boite').append(elem(`<p class="attente">En attente de ${s.joueurs[acteur(s)].nom}…</p>`));
+      }
+      return;
+    }
     if (s.phase === 'fin') return finDePartie(s);
     if (s.phase === 'jeu' && selection) return modaleAction(s);
     fermerModale();
@@ -282,10 +295,7 @@
           ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e) => etapeHTML(e)).join('')}
         </button>`).join('')}
       </div>`);
-    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
-      Jeu.choisirMonument(+b.dataset.i);
-      render();
-    }));
+    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => agir('choisirMonument', +b.dataset.i)));
   }
 
   function modaleDecouverte(s) {
@@ -294,10 +304,7 @@
       <div class="choix-liste">${s.decouvertesVisibles.map((d, i) => `
         <button class="tuile" data-i="${i}"><b>${d.nom}</b><span>${d.texte}</span></button>`).join('')}
       </div>`);
-    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
-      Jeu.choisirDecouverte(+b.dataset.i);
-      render();
-    }));
+    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => agir('choisirDecouverte', +b.dataset.i)));
   }
 
   // Monument qui fait choisir une carte : à défausser chez l'adversaire, ou à construire depuis la défausse.
@@ -312,10 +319,7 @@
           <img class="vignette-carte" src="${Table3D.imageCarte(c)}" alt="${c.name}"><b>${c.name}</b>
         </button>`).join('')}
       </div>`);
-    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => {
-      Jeu.choisirCarte(b.dataset.uid);
-      render();
-    }));
+    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => agir('choisirCarte', b.dataset.uid)));
   }
 
   function modalePremier(s) {
@@ -323,10 +327,7 @@
       <h2>Âge ${AGES[s.age + 1]}</h2>
       <p>${s.joueurs[s.choisisseur].nom} choisit qui commence.</p>
       <div class="boutons">${s.joueurs.map((j, i) => `<button data-i="${i}">${j.nom}</button>`).join('')}</div>`);
-    m.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-      Jeu.choisirPremier(+b.dataset.i);
-      render();
-    }));
+    m.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => agir('choisirPremier', +b.dataset.i)));
   }
 
   // Fin de partie : l'animation de la victoire, puis le tableau des scores.
@@ -384,7 +385,21 @@
       <h2>${titre}</h2><p>${sous}</p>
       <table class="scores"><tr><th></th><th>${s.joueurs[0].nom}</th><th>${s.joueurs[1].nom}</th></tr>${lignes}</table>
       <div class="boutons"><button data-rejouer>Rejouer</button></div>`);
-    $('[data-rejouer]', m).addEventListener('click', nouvelle);
+    const b = $('[data-rejouer]', m);
+    // En ligne, l'hôte relance une partie contre le même adversaire.
+    if (Reseau.enLigne() && Reseau.moi() !== 0) {
+      b.disabled = true;
+      b.textContent = `${s.joueurs[0].nom} peut relancer une partie`;
+    }
+    b.addEventListener('click', () => (Reseau.enLigne() ? lancerEnLigne(s.joueurs.map((j) => j.nom)) : nouvelle()));
+  }
+
+  function modaleDeconnexion() {
+    const m = ouvrirModale(`
+      <h2>${deconnexion} a quitté la partie</h2>
+      <p>La connexion avec ton adversaire est rompue.</p>
+      <div class="boutons"><button data-menu>Nouvelle partie</button></div>`);
+    $('[data-menu]', m).addEventListener('click', () => { deconnexion = null; nouvelle(); });
   }
 
   function libelleCout(c) {
@@ -433,16 +448,67 @@
   }
 
   function executer(action, mi) {
-    const s = Jeu.etat();
     const { r, k } = selection;
-    const ji = s.courant;
-    const carte = s.pyramide[r][k].carte;
     fermerModale();
     selection = null;
-    // La table 3D anime elle-même le trajet de la carte ; une carte vendue file vers les pièces du vendeur.
-    if (action === 'vendre') Table3D.vente(carte.uid, ji);
-    Jeu.jouer(r, k, action, mi);
+    agir('jouer', r, k, action, mi);
+  }
+
+  // ---------- Actions et jeu en ligne ----------
+
+  // Joueur qui doit décider maintenant.
+  const acteur = (s) => (s.phase === 'choixPremier' ? s.choisisseur : s.courant);
+  // Hors ligne, on joue les deux côtés ; en ligne, seulement le sien.
+  const aMoi = (s) => !Reseau.enLigne() || acteur(s) === Reseau.moi();
+
+  // Toute décision passe par ici : jouée sur ce navigateur, puis envoyée à l'adversaire qui la rejoue.
+  function agir(nom, ...args) {
+    if (!aMoi(Jeu.etat())) return;
+    if (appliquer(nom, args) !== false) Reseau.envoyer({ t: 'action', nom, args });
     render();
+  }
+
+  function appliquer(nom, args) {
+    const s = Jeu.etat();
+    // La table 3D anime elle-même le trajet de la carte ; une carte vendue file vers les pièces du vendeur.
+    if (nom === 'jouer' && args[2] === 'vendre' && s.phase === 'jeu' && Jeu.estAccessible(args[0], args[1])) {
+      Table3D.vente(s.pyramide[args[0]][args[1]].carte.uid, s.courant);
+    }
+    return Jeu[nom](...args);
+  }
+
+  const ACTIONS_RESEAU = ['choisirMonument', 'jouer', 'choisirDecouverte', 'choisirPremier', 'choisirCarte'];
+
+  Reseau.surMessage((msg) => {
+    if (!msg) return;
+    if (msg.t === 'debut' && Reseau.moi() === 1) {
+      // La partie démarre (ou redémarre après « Rejouer ») chez l'invité.
+      if (attenteDebut) attenteDebut(msg);
+      else nouvelle({ noms: msg.noms, graine: msg.graine });
+    }
+    if (msg.t === 'action' && ACTIONS_RESEAU.includes(msg.nom)) {
+      if (enIntro) return recues.push(msg);
+      appliquer(msg.nom, msg.args);
+      render();
+    }
+    if (msg.t === 'quitte') adversaireParti();
+  });
+  Reseau.surFermeture(adversaireParti);
+
+  function adversaireParti() {
+    if (!Reseau.enLigne()) return;
+    const s = Jeu.etat();
+    deconnexion = s ? s.joueurs[1 - Reseau.moi()].nom : 'Ton adversaire';
+    Reseau.quitter();
+    selection = null;
+    renderModale(s);
+  }
+
+  // L'hôte tire la graine et donne le départ, chez lui et chez l'invité.
+  function lancerEnLigne(noms) {
+    const config = { noms, graine: Math.floor(Math.random() * 2 ** 32) };
+    Reseau.envoyer({ t: 'debut', ...config });
+    nouvelle(config);
   }
 
   // ---------- Animations ----------
@@ -516,22 +582,26 @@
 
   // 1. le livre des noms ; 2. le plateau nu ; 3. les plaques des noms ; 4. les tapis qui se déroulent ;
   // 5. cartes, piste et pièces qui tombent en cascade ; 6. l'annonce du premier joueur. Le jeu s'ouvre ensuite.
-  async function nouvelle() {
+  // config : { noms, graine } pour enchaîner directement sur une partie en ligne déjà convenue.
+  async function nouvelle(config = null) {
     selection = null;
-    partie++;
+    const ici = ++partie;
     finale = null;
     debutPartie = null;
     debugUtilise = false;
+    recues = [];
     Victoire.arreter();
     enIntro = true;
     document.body.classList.add('intro');
     fermerModale();
+    $('#statut').innerHTML = '';
     Table3D.introPreparer();
-    const noms = await livreDesNoms();
-    const s = Jeu.nouvellePartie(noms);
+    const { noms, graine } = config || await choisirPartie();
+    if (ici !== partie) return;
+    const s = Jeu.nouvellePartie(noms, graine);
     s.evenements.length = 0;
-    // Le panneau de test n'existe que pour la partie « tic » contre « tac ».
-    const testeurs = noms[0].toLowerCase() === 'tic' && noms[1].toLowerCase() === 'tac';
+    // Le panneau de test n'existe que pour la partie « tic » contre « tac », sur un seul écran.
+    const testeurs = !Reseau.enLigne() && noms[0].toLowerCase() === 'tic' && noms[1].toLowerCase() === 'tac';
     $('#btn-debug').hidden = !testeurs;
     if (!testeurs) $('#debug').hidden = true;
     renderStatut(s);
@@ -541,6 +611,7 @@
     await Table3D.introTapis();
     await Table3D.introDetails(s);
     await annoncer(s.joueurs[s.courant].nom);
+    if (ici !== partie) return;
     enIntro = false;
     document.body.classList.remove('intro');
     // Les chandelles fondent pendant la partie : en 1,2 fois sa durée moyenne, elles sont consumées.
@@ -548,7 +619,106 @@
     Table3D.allumerBougies(dureeMoyenne() * 1.2);
     Table3D.verrouiller(false);
     montrerVue('globale');
+    // L'adversaire a pu jouer pendant notre animation de début : ses actions sont rejouées maintenant.
+    recues.splice(0).forEach((msg) => appliquer(msg.nom, msg.args));
     render();
+  }
+
+  // ---------- Choix du mode de jeu ----------
+
+  let attenteDebut = null; // invité connecté : reçoit le signal de départ de l'hôte
+
+  const nettoyerNom = (v) => v.replace(/[<>&"]/g, '').trim().slice(0, 16);
+
+  // Sur ce PC (le livre des noms), ou en ligne : créer une partie et donner son code, ou rejoindre avec un code.
+  function choisirPartie() {
+    Reseau.quitter();
+    return new Promise((fini) => {
+      const menu = () => {
+        const m = ouvrirModale(`
+          <h2>Nouvelle partie</h2>
+          <div class="choix-liste">
+            <button class="tuile" data-mode="local"><b>Sur ce PC</b><span>Deux joueurs sur le même écran, chacun son tour.</span></button>
+            <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
+            <button class="tuile" data-mode="rejoindre"><b>Rejoindre une partie</b><span>Saisis le code que ton adversaire t'a envoyé.</span></button>
+          </div>`);
+        m.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+          const mode = b.dataset.mode;
+          if (mode === 'local') {
+            fermerModale();
+            livreDesNoms().then((noms) => fini({ noms }));
+          } else formulaire(mode);
+        }));
+      };
+
+      const formulaire = (mode) => {
+        const creer = mode === 'creer';
+        const m = ouvrirModale(`
+          <h2>${creer ? 'Créer une partie en ligne' : 'Rejoindre une partie'}</h2>
+          <form class="en-ligne">
+            <label>Ton nom <input name="nom" type="text" maxlength="16" spellcheck="false" autocomplete="off" required></label>
+            ${creer ? '' : `<label>Code de la partie <input name="code" class="code" type="text" maxlength="${Reseau.LONGUEUR_CODE}" spellcheck="false" autocomplete="off" required></label>`}
+            <p class="en-ligne-etat" role="status"></p>
+            <div class="boutons">
+              <button type="button" data-retour>Retour</button>
+              <button type="submit">${creer ? 'Créer' : 'Rejoindre'}</button>
+            </div>
+          </form>`);
+        const form = $('form', m);
+        const etat = $('.en-ligne-etat', m);
+        const valider = $('[type="submit"]', m);
+        try { form.nom.value = localStorage.getItem('nom-en-ligne') || ''; } catch { /* stockage indisponible */ }
+        (form.nom.value ? form.code || form.nom : form.nom).focus();
+        $('[data-retour]', m).addEventListener('click', () => { attenteDebut = null; Reseau.quitter(); menu(); });
+
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const nom = nettoyerNom(form.nom.value);
+          if (!nom) return form.nom.focus();
+          try { localStorage.setItem('nom-en-ligne', nom); } catch { /* stockage indisponible */ }
+          form.querySelectorAll('input').forEach((i) => { i.disabled = true; });
+          valider.disabled = true;
+          etat.classList.remove('erreur');
+          etat.textContent = 'Connexion…';
+          try {
+            if (creer) {
+              const code = await Reseau.creer((nomInvite) => {
+                const noms = [nom, nettoyerNom(String(nomInvite || '')) || 'Joueur 2'];
+                const graine = Math.floor(Math.random() * 2 ** 32);
+                Reseau.envoyer({ t: 'debut', noms, graine });
+                fermerModale();
+                fini({ noms, graine });
+              });
+              etat.innerHTML = `Envoie ce code à ton adversaire :
+                <span class="code-partie">${code}</span>
+                <button type="button" data-copier>Copier le code</button>
+                <span class="attente">En attente de ton adversaire…</span>`;
+              $('[data-copier]', m).addEventListener('click', (ev) => {
+                navigator.clipboard?.writeText(code).then(() => { ev.target.textContent = 'Copié !'; }, () => {});
+              });
+            } else {
+              const code = Reseau.normaliser(form.code.value);
+              attenteDebut = (msg) => {
+                attenteDebut = null;
+                fermerModale();
+                fini({ noms: msg.noms, graine: msg.graine });
+              };
+              await Reseau.rejoindre(code, nom);
+              etat.textContent = 'Connecté ! La partie va commencer…';
+            }
+          } catch (err) {
+            attenteDebut = null;
+            Reseau.quitter();
+            etat.classList.add('erreur');
+            etat.textContent = err.message;
+            form.querySelectorAll('input').forEach((i) => { i.disabled = false; });
+            valider.disabled = false;
+          }
+        });
+      };
+
+      menu();
+    });
   }
 
   // Un livre s'ouvre : page de gauche pour le joueur 1, page de droite pour le joueur 2.
@@ -752,7 +922,11 @@
   replierJournal(journalFerme);
   fleche.addEventListener('click', () => replierJournal(!document.body.classList.contains('journal-ferme')));
   $('#btn-nouvelle').addEventListener('click', () => {
-    if (confirm('Abandonner la partie en cours ?')) nouvelle();
+    if (!confirm(Reseau.enLigne() ? 'Quitter la partie en ligne ?' : 'Abandonner la partie en cours ?')) return;
+    Reseau.envoyer({ t: 'quitte' });
+    Reseau.quitter();
+    deconnexion = null;
+    nouvelle();
   });
   document.addEventListener('keydown', (e) => {
     if (enIntro) return;
@@ -824,7 +998,7 @@
   Icones.charger().catch(() => {}).then(() => {
     Table3D.init($('#scene'), {
       onClic: (r, k) => {
-        if (enIntro || Jeu.etat().phase !== 'jeu') return;
+        if (enIntro || Jeu.etat().phase !== 'jeu' || !aMoi(Jeu.etat())) return;
         selection = { r, k };
         renderModale(Jeu.etat());
       },

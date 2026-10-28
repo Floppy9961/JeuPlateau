@@ -27,11 +27,23 @@ const Jeu = (() => {
 
   let s = null;
   let uid = 0;
+  let prefixeUid = '';
+
+  // Hasard à graine (mulberry32) : deux navigateurs qui partent de la même graine et rejouent les mêmes
+  // actions obtiennent exactement la même partie. C'est ce qui permet de jouer en ligne.
+  let graine = 0;
+  const alea = () => {
+    graine = (graine + 0x6d2b79f5) | 0;
+    let t = graine;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 
   const melanger = (liste) => {
     const a = liste.slice();
     for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(alea() * (i + 1));
       [a[i], a[j]] = [a[j], a[i]];
     }
     return a;
@@ -48,7 +60,12 @@ const Jeu = (() => {
 
   // ---------- Mise en place ----------
 
-  function nouvellePartie(noms = ['Joueur 1', 'Joueur 2']) {
+  // g : graine du hasard ; une partie en ligne transmet la sienne à l'autre joueur.
+  function nouvellePartie(noms = ['Joueur 1', 'Joueur 2'], g = Math.floor(Math.random() * 2 ** 32)) {
+    graine = g | 0;
+    // Identifiants de cartes propres à la partie, identiques chez les deux joueurs.
+    uid = 0;
+    prefixeUid = 'u' + (g >>> 0).toString(36) + '-';
     const pile = melanger(DECOUVERTES);
     s = {
       age: 0,
@@ -100,7 +117,7 @@ const Jeu = (() => {
     let paquet = age === 1 ? melanger(AGE_I).slice(0, CARTES_PAR_AGE)
       : age === 2 ? melanger(AGE_II).slice(0, CARTES_PAR_AGE)
       : melanger(melanger(AGE_III).slice(0, CARTES_PAR_AGE - GUILDES_PAR_AGE).concat(melanger(GUILDES).slice(0, GUILDES_PAR_AGE)));
-    paquet = paquet.map((c) => ({ ...c, uid: 'u' + (++uid) }));
+    paquet = paquet.map((c) => ({ ...c, uid: prefixeUid + (++uid) }));
     let i = 0;
     s.forme = RANGEES[age];
     s.pyramide = s.forme.map((xs, r) =>

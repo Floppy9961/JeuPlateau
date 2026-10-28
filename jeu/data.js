@@ -168,7 +168,7 @@ const MONUMENTS = [
   { id: 'm10', nom: 'Aqueduc royal', modele3d: null, etapes: [
     etape({ pierre: 2, bois: 1, verre: 1 }, { pv: 2, effets: [{ type: 'choix', res: ['bois', 'argile', 'pierre'] }] }),
   ] },
-  { id: 'm11', nom: 'Chantier naval', modele3d: null, etapes: [
+  { id: 'm11', nom: 'Cale royale', modele3d: null, etapes: [
     etape({ bois: 2, argile: 1, verre: 1, papyrus: 1 }, { pv: 1, effets: [{ type: 'construireDefausse' }] }),
   ] },
   { id: 'm12', nom: 'Sanctuaire des oracles', modele3d: null, etapes: [

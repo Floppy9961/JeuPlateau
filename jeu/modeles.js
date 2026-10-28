@@ -3791,7 +3791,7 @@ const Modeles = (() => {
       ],
     },
 
-    // Chantier naval — cale de bois au bord de l'eau ; grande coque en construction ; grue et sa charge.
+    // Cale royale — cale de bois au bord de l'eau ; grande coque en construction ; grue et sa charge.
     m11: {
       dessus: 0xb39a72,
       sol(g, y) {

@@ -142,7 +142,7 @@ en une seule fois, avec un gain immédiat.
                                                          celui qui bâtit)
   Aqueduc royal          2 pierre, bois, verre           2 PV ; produit chaque tour 1 bois,
                                                          argile ou pierre au choix
-  Chantier naval         2 bois, argile, verre, papyrus  1 PV ; construit gratuitement une
+  Cale royale            2 bois, argile, verre, papyrus  1 PV ; construit gratuitement une
                                                          carte de la défausse
   Sanctuaire des oracles pierre, verre, 2 papyrus        fin de partie : 1 PV par carte
                                                          bleue de sa cité
