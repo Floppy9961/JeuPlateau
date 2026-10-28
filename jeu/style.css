@@ -95,6 +95,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .prod, .prix { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
 .prix { color: var(--texte-doux); margin-right: 2px; }
 .vide { color: var(--texte-doux); font-size: 12px; }
+.lien-icone { width: 20px; height: 20px; vertical-align: middle; }
 /* Mot GRATUIT : cartouche de parchemin, lettres vertes dégradées */
 .gratuit {
   display: inline-block; vertical-align: middle;

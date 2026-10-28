@@ -63,6 +63,7 @@
   }
 
   const iconeGratuit = () => '<span class="gratuit">Gratuit</span>';
+  const iconeLien = (cible) => `<img class="lien-icone" src="${Liens.image(cible)}" alt="" title="${Liens.titre(cible)}">`;
 
   const TITRES_EFFET = {
     pvParOr: (e) => `1 point de victoire par ${e.par} pièces`,
@@ -234,6 +235,8 @@
     const sciences = Object.keys(SYMBOLES)
       .map((k) => `<span class="sym ${sym[k] ? '' : 'absent'}">${science(k)}${sym[k] > 1 ? `<sub>${sym[k]}</sub>` : ''}</span>`).join('');
     const decs = j.decouvertes.map((d) => `<span class="decouverte-mini" title="${d.texte}">${d.nom}</span>`).join('');
+    // Liens en main : chacun disparaît dès que la carte qu'il libère est construite.
+    const liens = Liens.enAttente(j).map(iconeLien).join('');
 
     hud.innerHTML = `
       <h2>${j.nom}</h2>
@@ -241,6 +244,7 @@
       <span class="bouclier" title="Boucliers">${icone('guerre', 'Boucliers', '⚔')} ${j.boucliers}</span>
       <span class="pv" title="Points estimés">${pv(Jeu.score(ji).total)}</span>
       <span class="hud-groupe"><span class="label">Production</span>${fixe}${choix}${fixe || choix ? '' : '<span class="vide">aucune</span>'}</span>
+      ${liens ? `<span class="hud-groupe"><span class="label">Liens</span>${liens}</span>` : ''}
       <span class="hud-groupe"><span class="label">Achat</span>${prix}</span>
       <span class="hud-groupe"><span class="label">Science</span>${sciences}${decs}</span>`;
   }
@@ -472,8 +476,8 @@
     $('[data-menu]', m).addEventListener('click', () => { deconnexion = null; nouvelle(); });
   }
 
-  function libelleCout(c) {
-    if (c.gratuit) return `${iconeGratuit()} (chaînage)`;
+  function libelleCout(c, carte) {
+    if (c.gratuit) return `${iconeGratuit()} grâce au lien ${iconeLien(carte.name)}`;
     if (!c.total) return iconeGratuit();
     const detail = c.commerce ? ` dont ${c.commerce} d'achat à l'adversaire` : '';
     return `${c.total} pièce(s)${detail}`;
@@ -491,7 +495,7 @@
     const cc = Jeu.calculerCout(ji, carte.cout, carte);
     const options = [
       `<button data-action="construire" ${cc.possible ? '' : 'disabled'}>
-        <b>Construire</b><span>${cc.possible ? libelleCout(cc) : libelleImpossible(cc)}</span></button>`,
+        <b>Construire</b><span>${cc.possible ? libelleCout(cc, carte) : libelleImpossible(cc)}</span></button>`,
       `<button data-action="vendre"><b>Vendre</b><span>+${Jeu.prixVente(ji)} pièces</span></button>`,
     ];
     j.monuments.forEach((m, mi) => {

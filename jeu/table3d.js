@@ -283,6 +283,7 @@ const Table3D = (() => {
       if (j.k === 'texte') { ctx.font = policeJeton(j, echelle); return ctx.measureText(j.t).width; }
       if (j.k === 'res' || j.k === 'piece') return t * 1.25;
       if (j.k === 'icone' || j.k === 'effet') return t * (j.disque ? 1.12 : 1.3);
+      if (j.k === 'lien') return t * 1.12;
       if (j.k === 'gratuit') return t * 2;
       return t;
     });
@@ -301,6 +302,7 @@ const Table3D = (() => {
       if (j.k === 'gratuit') dessinerGratuit(ctx, x, y, t);
       else if (j.k === 'icone') dessinerIcone(ctx, x + dx, y, t, j);
       else if (j.k === 'effet') dessinerEffet(ctx, x + dx, y, t, j.e);
+      else if (j.k === 'lien') Liens.dessiner(ctx, x + larg[i] / 2, y + t / 2, t * 0.56, j.cible);
       else if (j.k === 'res') dessinerRessource(ctx, x + dx, y, t, j.r);
       else if (j.k === 'piece') dessinerPiece(ctx, x + larg[i] / 2, y + t / 2, t / 2, j.n);
       else {
@@ -330,6 +332,15 @@ const Table3D = (() => {
     RESSOURCES.forEach((r) => { for (let i = 0; i < (cout[r] || 0); i++) out.push({ k: 'res', r }); });
     return out;
   }
+
+  // Liens donnés par la carte (dans ses effets), et lien qui la rend gratuite (dans son prix,
+  // seulement si elle coûte quelque chose).
+  const jetonsLiens = (c) => c.liens.map((cible) => ({ k: 'lien', cible }));
+  const lienPrix = (c) => (Liens.source(c.name) && jetonsCout(c.cout).length ? { k: 'lien', cible: c.name } : null);
+  const avecLiens = (jetons, c) => {
+    const jl = jetonsLiens(c);
+    return jl.length ? [...jetons, ...(jetons.length ? [txt('·', '#6b5a45')] : []), ...jl] : jetons;
+  };
 
   function jetonsGain(g) {
     const out = [];
@@ -377,7 +388,7 @@ const Table3D = (() => {
       else if (e.type === 'pvParCarte' || e.type === 'pvParEtape' || e.type === 'pvParDecouverte') out.push(jetonPV(e.n), txt(e.type === 'pvParCarte' ? '/carte' : e.type === 'pvParEtape' ? '/monum.' : '/découv.', '#3a2e22', 17));
       else out.push(jetonEffet(e) || txt(texteEffet(e), '#3a2e22', 17));
     });
-    return out;
+    return avecLiens(out, c);
   }
 
   function texApport(c) {
@@ -417,8 +428,9 @@ const Table3D = (() => {
     const k = 2;
     const coul = COUL[c.categorie];
     const cout = jetonsCout(c.cout);
+    const lp = lienPrix(c);
     const rangs = [
-      ['Coût', cout.length ? cout : [txt('Gratuit', '#2f8f4e', 20)]],
+      ['Coût', cout.length ? (lp ? [...cout, txt('ou', '#6b5a45', 17), lp] : cout) : [txt('Gratuit', '#2f8f4e', 20)]],
       ['Effet', jetonsApport(c)],
     ];
     const H = 52 + rangs.length * 62 + 8;
@@ -777,6 +789,16 @@ const Table3D = (() => {
       ctx.stroke();
       dessinerJetons(ctx, [it], cx, cy - 11, 22);
     });
+    // Ou bien gratuit grâce au lien : son emblème ferme le fanion, sous un trait de séparation.
+    const lp = lienPrix(c);
+    if (lp) {
+      const cx = x0 + l / 2;
+      const cy = 76 + jc.length * pas;
+      ctx.strokeStyle = degradeMetal(ctx, st, x0 + 8, 0, x0 + l - 8, 0);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x0 + 9, cy - pas / 2); ctx.lineTo(x0 + l - 9, cy - pas / 2); ctx.stroke();
+      Liens.dessiner(ctx, cx, cy, 13.5, lp.cible);
+    }
   }
 
   // Polygone convexe rétréci de d vers l'intérieur (chaque côté décalé, puis côtés voisins recoupés).
@@ -834,8 +856,8 @@ const Table3D = (() => {
   }
 
   // Hauteur du fanion vertical (pointe comprise), en unités de carte.
-  // Nombre de cases du fanion : une par icône, deux pour le mot GRATUIT.
-  const casesFanion = (c) => jetonsCout(c.cout).length || 2;
+  // Nombre de cases du fanion : une par icône (emblème de lien compris), deux pour le mot GRATUIT.
+  const casesFanion = (c) => (jetonsCout(c.cout).length + (lienPrix(c) ? 1 : 0)) || 2;
 
   function hauteurFanion(c) {
     return 64 + casesFanion(c) * 31 + 11 - FANION.haut;
@@ -852,7 +874,8 @@ const Table3D = (() => {
     const H = 46;
     const x0 = 9;
     const pointe = 16;
-    const largeurItems = jc.length ? jc.length * pas : 2 * pas + 10;
+    const lp = lienPrix(c);
+    const largeurItems = jc.length ? (jc.length + (lp ? 1 : 0)) * pas : 2 * pas + 10;
     const W = x0 + 10 + largeurItems + pointe + 6;
     const [cv, ctx] = toile(W * ECHELLE, H * ECHELLE);
     ctx.scale(ECHELLE, ECHELLE);
@@ -891,6 +914,13 @@ const Table3D = (() => {
       ctx.stroke();
       dessinerJetons(ctx, [it], cx, cy - 12, 24);
     });
+    if (lp) {
+      const cx = x0 + 10 + pas / 2 + jc.length * pas;
+      ctx.strokeStyle = degradeMetal(ctx, st, 0, 8, 0, H - 8);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(cx - pas / 2, 11); ctx.lineTo(cx - pas / 2, H - 11); ctx.stroke();
+      Liens.dessiner(ctx, cx, H / 2, 15, lp.cible);
+    }
     return {
       url: cv.toDataURL('image/png'),
       largeur: W,
@@ -969,18 +999,6 @@ const Table3D = (() => {
     banniere(ctx, c, st, age);
     if (!sansCout) tringle(ctx, st);
 
-    if (c.liens.length) {
-      ctx.fillStyle = '#f9f3e4';
-      ctx.strokeStyle = st.metal;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.arc(219, 114, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.font = `12px ${POLICE}`;
-      ctx.fillStyle = '#5a4a36';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('⛓', 219, 115);
-    }
-
     // Panneau des gains, teinté du type
     const py = 292;
     ctx.fillStyle = rgba(col, 0.13);
@@ -997,6 +1015,7 @@ const Table3D = (() => {
       jg = je.reduce((l, j) => [...l, ...(l.length ? [txt('·', '#6b5a45')] : []), j], jg);
       effets.length = 0;
     }
+    jg = avecLiens(jg, c);
     if (effets.length) {
       if (jg.length) dessinerJetons(ctx, jg, 128, py + 4, 20);
       ctx.font = `bold 12.5px ${POLICE}`;
