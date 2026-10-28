@@ -254,6 +254,8 @@ const VR = (() => {
     for (const m of ordre) {
       const s = majMain(m, maintenant, dt, libre);
       if (s) survol = s;
+      // La main disparaît tant qu'elle tient une carte ; elle revient dès que la carte est lâchée, vendue ou jouée.
+      m.modele.visible = !m.tenue;
     }
     T.survoler(lieu === 'table' ? survol : null);
     majRetours(maintenant);
@@ -427,14 +429,15 @@ const VR = (() => {
     contour.renderOrder = 30;
     laser.visible = point.visible = false;
     rayon.add(laser, point);
-    prise.add(modeleManette());
+    const modele = modeleManette();
+    prise.add(modele);
     const surbrillance = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.22, depthWrite: false }),
     );
     surbrillance.visible = false;
     const m = {
-      i, rayon, prise, laser, point, surbrillance,
+      i, rayon, prise, modele, laser, point, surbrillance,
       source: null, av: {}, tenue: null, visee: null, survolPage: null,
       halo: creerHalo(), bulle: creerBulle(), fiche: null,
     };
@@ -1763,7 +1766,9 @@ const VR = (() => {
       const parcourir = (o) => {
         if (!o.visible || o.userData.blocVR || o.userData.vivant || (exclure && exclure.has(o))) return;
         o.children.forEach(parcourir);
-        if (!o.isMesh) return;
+        // Objets répétés (les livres des étagères : des centaines de copies d'une même boîte) : déjà dessinés
+        // d'un seul appel ; fondus, ils se réduisaient à leur forme de base, un petit cube gris.
+        if (!o.isMesh || o.isInstancedMesh) return;
         const mats = [].concat(o.material);
         // Avec une image : seulement avec les pièces qui ont la même apparence, voir plus bas.
         const partageable = (m) => !!m.map;
