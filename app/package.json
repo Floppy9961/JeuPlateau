@@ -1,0 +1,35 @@
+{
+  "name": "cites-rivales",
+  "productName": "Cités rivales",
+  "version": "1.0.0",
+  "description": "Cités rivales, en application pour PC",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "peerjs": "1.5.4",
+    "three": "0.128.0"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "26.17.0"
+  },
+  "build": {
+    "appId": "fr.floppy9961.citesrivales",
+    "publish": null,
+    "productName": "Cités rivales",
+    "artifactName": "Cites-rivales-${version}-${os}-${arch}.${ext}",
+    "files": ["main.js", "node_modules/three/build/three.min.js", "node_modules/peerjs/dist/peerjs.min.js"],
+    "extraResources": [{ "from": "../jeu", "to": "jeu" }],
+    "win": { "target": ["nsis", "portable"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": { "target": "dmg", "category": "public.app-category.board-games" },
+    "linux": { "target": "AppImage", "category": "Game" }
+  }
+}
