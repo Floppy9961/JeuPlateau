@@ -525,12 +525,20 @@
   function selectionner(v) {
     const s = Jeu.etat();
     const carte = v && s && s.pyramide[v.r] && s.pyramide[v.r][v.k] && s.pyramide[v.r][v.k].carte;
-    const uid = carte ? carte.uid : null;
-    const change = !selection !== !v || (v && (selection.r !== v.r || selection.k !== v.k));
     selection = v;
+    marquerChoix(carte ? carte.uid : null);
+  }
+
+  // Marque d'une carte choisie à la souris ou prise en main dans le casque (null : aucune).
+  let marqueEnvoyee = null;
+  function marquerChoix(uid) {
+    const s = Jeu.etat();
     const ji = Reseau.enLigne() ? Reseau.moi() : s && s.courant;
     Table3D.marquer(uid, couleurJoueur(couleursPartie[ji])?.vive);
-    if (change) Reseau.envoyer({ t: 'selection', uid });
+    if (uid !== marqueEnvoyee) {
+      marqueEnvoyee = uid;
+      Reseau.envoyer({ t: 'selection', uid });
+    }
   }
 
   function executer(action, mi) {
@@ -1013,15 +1021,15 @@
         const temps = { duration: 1100, easing: 'cubic-bezier(.5, 0, .25, 1)', fill: 'forwards' };
         Sons.jouer('livreFerme', 1060);   // la couverture claque en se rabattant
         volet.animate([{ transform: 'rotateY(-180deg)' }, { transform: 'rotateY(0deg)' }], temps);
-        await corps.animate([{ transform: 'translateX(0)' }, { transform: ferme() }], temps).finished;
+        await finAnimation(corps.animate([{ transform: 'translateX(0)' }, { transform: ferme() }], temps));
         await attendre(250);
         livre.animate([{ backgroundColor: 'rgba(8, 6, 4, .55)' }, { backgroundColor: 'rgba(8, 6, 4, 0)' }],
           { duration: 900, easing: 'ease-in', fill: 'forwards' });
-        await corps.animate([
+        await finAnimation(corps.animate([
           { transform: ferme() },
           { transform: ferme('translateY(20px) rotateX(8deg) scale(.98)'), offset: 0.2 },
           { transform: ferme('translateY(-130vh) rotateX(40deg) rotateZ(-14deg) scale(.55)') },
-        ], { duration: 950, easing: 'cubic-bezier(.55, 0, .7, .4)', fill: 'forwards' }).finished;
+        ], { duration: 950, easing: 'cubic-bezier(.55, 0, .7, .4)', fill: 'forwards' }));
         livre.remove();
         fini(resultat);
       };
@@ -1119,19 +1127,19 @@
       }
       majPages();
 
-      // Le livre arrive ferme, puis la couverture s'ouvre.
+      // Le livre arrive ferme, puis la couverture s'ouvre. (Page gelée, dans le casque par exemple : finAnimation.)
       volet.style.transform = 'rotateY(0deg)';
       corps.style.transform = ferme();
-      corps.animate([
+      finAnimation(corps.animate([
         { transform: ferme('translateY(60px) scale(.8)'), opacity: 0 },
         { transform: ferme(), opacity: 1 },
-      ], { duration: 650, easing: 'cubic-bezier(.2, .8, .3, 1)' }).finished
+      ], { duration: 650, easing: 'cubic-bezier(.2, .8, .3, 1)' }))
         .then(() => attendre(250))
         .then(() => {
           const temps = { duration: 1200, easing: 'cubic-bezier(.45, 0, .2, 1)', fill: 'forwards' };
           Sons.jouer('livreOuvre', 450);    // le froissement tombe quand la couverture passe à la verticale
           volet.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(-180deg)' }], temps);
-          return corps.animate([{ transform: ferme() }, { transform: 'translateX(0)' }], temps).finished;
+          return finAnimation(corps.animate([{ transform: ferme() }, { transform: 'translateX(0)' }], temps));
         })
         .then(() => {
           if (termine) return;
@@ -1324,6 +1332,23 @@
   new ResizeObserver(cadrerJeu).observe($('#scene'));
   addEventListener('resize', cadrerJeu);
 
+  // ---------- Réalité virtuelle (voir vr.js) ----------
+  // Dans le casque, la carte se prend en main au lieu de s'ouvrir dans la fenêtre d'action : mêmes coups, même réseau.
+  VR.brancherJeu({
+    joueur: () => (Reseau.enLigne() ? Reseau.moi() : Jeu.etat()?.courant ?? 0),
+    peutJouer: () => {
+      const s = Jeu.etat();
+      return !!s && !enIntro && !deconnexion && s.phase === 'jeu' && aMoi(s);
+    },
+    jouer: (r, k, action, mi) => {
+      selection = null;
+      fermerModale();
+      agir('jouer', r, k, action, mi);
+    },
+    marquer: marquerChoix,
+    avis,
+  });
+
   // Les icônes de ressource sont prêtes avant de dessiner la moindre carte.
   Icones.charger().catch(() => {}).then(() => {
     Table3D.init($('#scene'), {
@@ -1340,6 +1365,7 @@
     });
     brancherVues();
     Curseurs.demarrer();
+    VR.demarrer();
     nouvelle();
   });
 })();
