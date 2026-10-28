@@ -9,7 +9,9 @@ const Victoire = (() => {
     return t.content.firstElementChild;
   };
   const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
-  const anime = (el, images, options) => el.animate(images, { fill: 'forwards', ...options }).finished;
+  // Fin d'une animation, ou au pire de sa durée : page gelée (en arrière-plan, ou pendant une session de casque).
+  const fin = (a) => Promise.race([a.finished, pause(a.effect.getComputedTiming().endTime + 100)]);
+  const anime = (el, images, options) => fin(el.animate(images, { fill: 'forwards', ...options }));
   const hasard = (a, b) => a + Math.random() * (b - a);
   const son = (...a) => { if (typeof Sons !== 'undefined') Sons.jouer(...a); };
 
@@ -70,7 +72,7 @@ const Victoire = (() => {
       const a = amp * (1 - i / 10) ** 1.5;
       images.push({ transform: `translate(${(i % 2 ? 1 : -1) * a}px, ${(i % 3 - 1) * a * 0.6}px)` });
     }
-    return el.animate(images, { duration: duree, easing: 'linear' }).finished;
+    return fin(el.animate(images, { duration: duree, easing: 'linear' }));
   }
 
   // Titre frappé (grand puis net), puis la ligne du gagnant qui monte en dessous.
