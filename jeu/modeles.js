@@ -4098,6 +4098,8 @@ const Modeles = (() => {
     let avant = null;
     const tour = (t) => {
       if (!canvas.isConnected) return;
+      // Mode léger : une trentaine d'images par seconde suffisent pour un modèle qui tourne lentement.
+      if (avant !== null && Table3D.estLeger() && t - avant < 30) { requestAnimationFrame(tour); return; }
       // Même vitesse de rotation quel que soit le rythme de l'écran (60 Hz, 144 Hz…).
       const k = avant === null ? 1 : Math.min(4, (t - avant) / 16.7);
       avant = t;

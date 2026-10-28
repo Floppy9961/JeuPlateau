@@ -76,6 +76,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #btn-journal { display: none; }
 #btn-menu { display: none; }
 #btn-plein-ecran[hidden] { display: none; }
+/* Toujours accessible, même sous la fenêtre de choix de partie ou le livre des noms. */
+#btn-vr { position: relative; z-index: 260; color: #1d1a16; background: var(--accent); border-color: var(--accent); font-weight: 700; }
 
 /* ---------- Bandeaux d'informations des joueurs ---------- */
 
@@ -394,8 +396,13 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
 #journal p:first-of-type { color: var(--texte); }
 #journal b { font-weight: 700; }
 /* Noms des joueurs à la couleur qu'ils ont choisie (--joueur-0/1, posées par ui.js), éclaircie pour le fond sombre. */
-.jn-j0 { color: color-mix(in srgb, var(--joueur-0, #3f7fd6) 75%, #fff); }
-.jn-j1 { color: color-mix(in srgb, var(--joueur-1, #d6463b) 75%, #fff); }
+/* (color-mix est inconnu de certains navigateurs, dont celui des casques : la couleur pure y suffit.) */
+.jn-j0 { color: var(--joueur-0, #3f7fd6); }
+.jn-j1 { color: var(--joueur-1, #d6463b); }
+@supports (color: color-mix(in srgb, red 50%, white)) {
+  .jn-j0 { color: color-mix(in srgb, var(--joueur-0, #3f7fd6) 75%, #fff); }
+  .jn-j1 { color: color-mix(in srgb, var(--joueur-1, #d6463b) 75%, #fff); }
+}
 .jn-achat { color: #63c977; }
 .jn-vente { color: #e8574c; }
 .jn-construction { color: #c48a57; }
@@ -471,8 +478,9 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
 }
 #modale[hidden] { display: none; }
 
-/* Liaison en ligne coupée : bandeau au-dessus de tout le reste, le temps de la reconnexion. */
-#bandeau-reseau {
+/* Liaison en ligne coupée : bandeau au-dessus de tout le reste, le temps de la reconnexion.
+   Même allure pour les avis passagers (#avis), mais avec un cadre discret. */
+#bandeau-reseau, #avis {
   position: fixed; z-index: 250;
   left: 50%; top: 64px; transform: translateX(-50%);
   max-width: calc(100% - 32px);
@@ -484,6 +492,8 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
   animation: fondu .2s ease-out;
 }
 #bandeau-reseau[hidden] { display: none; }
+#avis { border-color: var(--bord); pointer-events: none; }
+#avis[hidden] { display: none; }
 .boite {
   background: var(--panneau);
   border: 1px solid var(--bord);
@@ -802,7 +812,11 @@ body.intro #aide-camera { opacity: 0; }
 .pastille {
   width: 26px; height: 26px; padding: 0;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 60%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 70%, #000));
+  /* Reflet clair et bord assombri par-dessus la couleur (sans color-mix, inconnu des navigateurs de casque) */
+  background:
+    radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .4), rgba(255, 255, 255, 0) 55%),
+    radial-gradient(circle, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, .3)),
+    var(--c);
   border: 2px solid #6b4f2a;
   box-shadow: 0 2px 3px rgba(0, 0, 0, .3);
   transition: transform .15s, box-shadow .15s, filter .2s, opacity .2s;

@@ -91,11 +91,11 @@ const Curseurs = (() => {
 
   // Ce que vise le pointeur : le livre des noms ou une fenêtre de choix s'ils sont ouverts, sinon l'interface
   // sous le pointeur, sinon la table.
-  function viser() {
+  function viser(x = moi.x, y = moi.y) {
     if (enBiblio()) return null;
     const dans = (zone, el, extra) => {
       const r = el.getBoundingClientRect();
-      return { zone, u: +((moi.x - r.left) / r.width).toFixed(4), v: +((moi.y - r.top) / r.height).toFixed(4), ...extra };
+      return { zone, u: +((x - r.left) / r.width).toFixed(4), v: +((y - r.top) / r.height).toFixed(4), ...extra };
     };
     const l = livre();
     if (l) return dans('livre', l);
@@ -104,17 +104,21 @@ const Curseurs = (() => {
     // Les bandeaux laissent passer les clics vers la table : on regarde où est le pointeur, pas ce qu'il touche.
     const zone = ['#entete', '#journal', '#hud-loin', '#hud-pres'].map((q) => document.querySelector(q)).find((el) => {
       const r = el && el.getBoundingClientRect();
-      return r && r.width && r.height && moi.x >= r.left && moi.x <= r.right && moi.y >= r.top && moi.y <= r.bottom;
+      return r && r.width && r.height && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     });
     if (zone) {
       if (zone.classList.contains('hud')) return dans('hud', zone, { j: +zone.dataset.joueur });
       return dans(zone.id, zone);
     }
-    const t = Table3D.sousPointeur(moi.x, moi.y);
+    const t = Table3D.sousPointeur(x, y);
     return t && { zone: 'table', ...t };
   }
 
+  // Dans le casque (vr.js), ce que vise le laser remplace la souris : undefined hors du casque.
+  let visee = undefined;
+
   function majMoi() {
+    if (!moi.el) return null;
     const v = moi.dedans ? viser() : null;
     const forme = v && v.cle ? 'loupe' : 'fleche';
     moi.forme = forme;
@@ -141,29 +145,31 @@ const Curseurs = (() => {
     // La caméra peut bouger sans que la souris bouge : ce qui est visé est recalculé régulièrement.
     if (t - dernierEnvoi > ENVOI) {
       moi.bouge = false;
-      const v = majMoi();
+      const v = visee !== undefined ? visee : majMoi();
       if (Reseau.enLigne()) envoyer(v);
       else dernierEnvoi = t;
     } else if (moi.bouge) {
       moi.bouge = false;
       majMoi();
     }
-    majAdverse();
+    if (adv.el) majAdverse();
+  }
+
+  // Où pointe l'adversaire ici : sur la table (coordonnées du plateau) ou sur la page (coordonnées de la page).
+  function positionAdverse() {
+    // Dans la bibliothèque, on est seul aussi : le curseur de l'adversaire n'y a pas de sens.
+    const c = Reseau.enLigne() && !enBiblio() ? adv.cible : null;
+    if (c && c.zone === 'table') return { table: { x: c.x, z: c.z }, cle: c.cle };
+    const el = c && ancre(c);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { page: { x: r.left + c.u * r.width, y: r.top + c.v * r.height }, cle: c.cle };
   }
 
   function majAdverse() {
-    // Dans la bibliothèque, on est seul aussi : le curseur de l'adversaire n'y a pas de sens.
-    const c = Reseau.enLigne() && !enBiblio() ? adv.cible : null;
-    let p = null;
-    if (c && c.zone === 'table') {
-      p = Table3D.versEcran(c.x, c.z);
-    } else if (c) {
-      const el = ancre(c);
-      if (el) {
-        const r = el.getBoundingClientRect();
-        p = { x: r.left + c.u * r.width, y: r.top + c.v * r.height };
-      }
-    }
+    const c = adv.cible;
+    const pos = positionAdverse();
+    const p = pos && (pos.table ? Table3D.versEcran(pos.table.x, pos.table.z) : pos.page);
     adv.el.classList.toggle('visible', !!p);
     if (!p) { adv.x = null; return; }
     if (adv.x === null) { adv.x = p.x; adv.y = p.y; }
@@ -178,6 +184,7 @@ const Curseurs = (() => {
   function demarrer() {
     adv.el = creer('curseur-adverse');
     adv.el.insertAdjacentHTML('beforeend', '<span class="curseur-nom"></span>');
+    // La boucle tourne même sans souris : le casque envoie la position de son laser par elle.
     requestAnimationFrame(boucle);
     if (!actif) return;
     document.documentElement.classList.add('curseurs-perso');
@@ -207,16 +214,16 @@ const Curseurs = (() => {
     couleur(c) { moi.couleur = c || NEUTRE; if (moi.el) majMoi(); },
     // L'adversaire en ligne : sa couleur et son nom ; null quand il n'y en a plus.
     adverse(a) {
-      if (!adv.el) return;
       if (!a) { adv.cible = null; return; }
       adv.couleur = a.couleur || NEUTRE;
       adv.nom = a.nom || '';
+      if (!adv.el) return;
       const n = adv.el.querySelector('.curseur-nom');
       n.textContent = adv.nom;
       n.hidden = !adv.nom;
       n.style.setProperty('--c', adv.couleur);
     },
-    recevoir(msg) { if (adv.el) adv.cible = msg.v || null; },
+    recevoir(msg) { adv.cible = msg.v || null; },
     // Téléphone : position du doigt qui survole (page), ou null quand il se lève.
     doigt(x, y) {
       if (actif) return;
@@ -225,5 +232,16 @@ const Curseurs = (() => {
       if (doigtPose) { moi.x = x; moi.y = y; } else envoyer(null);
     },
     demarrer,
+    // Casque : ce que vise le laser, { table: { x, z, cle } } ou { page: { x, y } } (null : rien ; undefined : sortie du casque).
+    vr(c) {
+      visee = c === undefined ? undefined
+        : !c ? null
+          : c.table ? { zone: 'table', ...c.table }
+            : viser(c.page.x, c.page.y);
+      // La table vue par la page n'est pas celle du casque : seule une interface vaut d'après la page.
+      if (visee && visee.zone === 'table' && c && !c.table) visee = null;
+    },
+    // L'adversaire, pour le dessiner dans le casque : sa couleur, son nom et où il pointe (voir positionAdverse).
+    adversaire: () => ({ couleur: adv.couleur, nom: adv.nom, position: positionAdverse() }),
   };
 })();

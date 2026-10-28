@@ -29,11 +29,14 @@
     <button id="btn-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><span></span></button>
     <h1>Cités rivales</h1>
     <div id="statut"></div>
+    <!-- Hors du groupe de boutons : reste utilisable pendant les menus (body.intro), pour entrer dans le casque avant la partie. -->
+    <button id="btn-vr" hidden title="Jouer avec un casque de réalité virtuelle">Casque VR</button>
     <div class="entete-boutons" id="menu">
       <button id="btn-debug" hidden>Debug</button>
       <button id="btn-journal">Journal</button>
       <button id="btn-bibliotheque">Bibliothèque</button>
       <button id="btn-son" aria-pressed="false">Son : oui</button>
+      <button id="btn-decor" aria-pressed="false" title="Mode léger : moins de décor, pour les petits ordinateurs">Décor : complet</button>
       <button id="btn-regles">Règles</button>
       <button id="btn-plein-ecran" hidden>Plein écran</button>
       <button id="btn-nouvelle">Nouvelle partie</button>
@@ -89,6 +92,7 @@
 
   <div id="modale" hidden></div>
   <div id="bandeau-reseau" role="status" hidden></div>
+  <div id="avis" role="status" hidden></div>
 
   <dialog id="regles">
     <h2>Règles en bref</h2>
@@ -117,6 +121,7 @@
 
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="vr.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
   <script src="sons.js"></script>
   <script src="data.js"></script>

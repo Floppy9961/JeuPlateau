@@ -34,7 +34,7 @@ const Table3D = (() => {
   let glisse = null;
   let appui = null;
   let avant = performance.now();
-  let soleil;
+  let soleil, ciel, lustre;
   let pion, piste, plateauGroupe, jetons = [], pieces = [];
   const versCamera = new THREE.Vector3();
   let verrou = false;           // pendant l'animation de début de partie : aucune interaction
@@ -1050,9 +1050,9 @@ const Table3D = (() => {
     ctx.fillText(['', 'I', 'II', 'III'][age], 232, 345);
   }
 
-  function toileCarte() {
-    const [cv, ctx] = toile(CW * ECHELLE, CH * ECHELLE);
-    ctx.scale(ECHELLE, ECHELLE);
+  function toileCarte(echelle = ECHELLE) {
+    const [cv, ctx] = toile(CW * echelle, CH * echelle);
+    ctx.scale(echelle, echelle);
     return [cv, ctx];
   }
 
@@ -1237,6 +1237,13 @@ const Table3D = (() => {
     const cle = 'dec|' + d.id;
     if (cacheTex.has(cle)) return cacheTex.get(cle);
     const [cv, ctx] = toile(320, 200);
+    peindreDecouverte(ctx, d);
+    const t = texture(cv);
+    cacheTex.set(cle, t);
+    return t;
+  }
+
+  function peindreDecouverte(ctx, d) {
     ctx.fillStyle = '#2f8f4e';
     ctx.beginPath(); ctx.roundRect(0, 0, 320, 200, 16); ctx.fill();
     ctx.fillStyle = '#e3efe2';
@@ -1249,9 +1256,6 @@ const Table3D = (() => {
     ctx.font = `19px ${POLICE}`;
     ctx.fillStyle = '#3c5242';
     lignes(ctx, d.texte, 280).slice(0, 4).forEach((l, i) => ctx.fillText(l, 160, 84 + i * 26));
-    const t = texture(cv);
-    cacheTex.set(cle, t);
-    return t;
   }
 
   // Bois peint dans un contexte : lames, veines et nœuds.
@@ -1601,7 +1605,11 @@ const Table3D = (() => {
     surSurvolDoigt = options.onSurvolDoigt || null;
     // Sur un portable à deux cartes graphiques, on demande la plus puissante. Sur un écran très fin
     // (2 pixels par point ou plus), l'anticrénelage coûte cher pour un gain à peine visible.
-    renderer = new THREE.WebGLRenderer({ antialias: !MOBILE && devicePixelRatio < 2, powerPreference: 'high-performance' });
+    // En mode léger, pas d'anticrénelage non plus (il ne se change qu'en recréant le rendu : pris en compte au prochain chargement).
+    // Dans un casque, toujours : l'image du casque en dépend (voir vr.js) et la puce le fait presque sans frais.
+    const casque = typeof VR !== 'undefined' && VR.casque;
+    renderer = new THREE.WebGLRenderer({ antialias: casque || (!MOBILE && devicePixelRatio < 2 && !leger.actif), powerPreference: 'high-performance' });
+    renderer.xr.enabled = true;
     qualite.niveau = lireNiveauQualite();
     renderer.setPixelRatio(ratioQualite());
     renderer.shadowMap.enabled = true;
@@ -1609,6 +1617,7 @@ const Table3D = (() => {
     // Les ombres ne sont recalculées que quand quelque chose bouge sur la table (voir boucle).
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
+    leger.surAuto = options.surLegerAuto || null;
     el.append(renderer.domElement);
     apercu = { el: document.createElement('div'), img: new Image(), cle: null, place: null };
     apercu.el.id = 'apercu-carte';
@@ -1626,10 +1635,11 @@ const Table3D = (() => {
     if (!MOBILE) scene.fog = new THREE.Fog(0x3a2c20, 26, 85);
     camera = new THREE.PerspectiveCamera(38, 1, 0.3, 200);
 
-    // Sans la salle (téléphone), ni feu ni torches : le ciel et le lustre éclairent un peu plus.
-    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x3a2a1c, MOBILE ? 0.5 : 0.32));
+    // Sans la salle (téléphone), ni feu ni torches : le ciel et le lustre éclairent un peu plus (voir appliquerLeger).
+    ciel = new THREE.HemisphereLight(0xfff1dc, 0x3a2a1c, 0.32);
+    scene.add(ciel);
     // Grand cône de lumière chaude sur la table (comme sous un lustre) : le centre brille, la salle reste dans la pénombre.
-    const lustre = new THREE.SpotLight(0xffd9a8, 0.45, 0, 0.62, 0.6, 0);
+    lustre = new THREE.SpotLight(0xffd9a8, 0.45, 0, 0.62, 0.6, 0);
     lustre.position.set(1, 30, 3);
     scene.add(lustre, lustre.target);
     soleil = new THREE.DirectionalLight(0xffe7c4, 0.6);
@@ -1651,13 +1661,15 @@ const Table3D = (() => {
 
     construirePlateau();
     construirePiste();
+    appliquerLeger();
     surRedimension();
     cam.R = VUES[vue].R;
     cam.vise.copy(viseVue(VUES[vue]));
     new ResizeObserver(surRedimension).observe(el);
     addEventListener('resize', surRedimension);   // changement d'écran ou de zoom, même à taille égale
     brancherSouris(renderer.domElement);
-    requestAnimationFrame(boucle);
+    // Boucle de three.js : celle de la page, ou celle du casque pendant une session de réalité virtuelle.
+    renderer.setAnimationLoop(boucle);
     demarrerHorloge();
   }
 
@@ -2500,6 +2512,8 @@ const Table3D = (() => {
 
     // Grande table de chêne dans une salle de château, et tapis sous le plateau
     construireTable(yTable);
+    // Tout ce qui est ajouté à partir d'ici, sauf la nappe, est du décor : le mode léger le cache.
+    const debutDecor = scene.children.length;
     construireSalle();
     // Tapis légèrement surélevé et décalé en profondeur : plus de scintillement avec le bois de la table.
     const nappe = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 16.4), new THREE.MeshStandardMaterial({
@@ -2545,6 +2559,7 @@ const Table3D = (() => {
     poignard.rotation.set(Math.PI - 0.3, 0.5, 0.25);
     poignard.position.set(10.2, yTable + 0.9, 6.4);
     scene.add(poignard);
+    leger.decor = scene.children.slice(debutDecor).filter((o) => o !== nappe);
   }
 
   // Gobelet d'étain sur pied : pied évasé, tige à nœud, coupe à bord roulé, bague gravée, un peu de vin, une bosse.
@@ -4040,7 +4055,8 @@ const Table3D = (() => {
 
   function entiteCarte(c, age) {
     const face = new THREE.MeshStandardMaterial({ map: texCarte(c), roughness: 0.75 });
-    const dos = new THREE.MeshStandardMaterial({ map: texDos(age), roughness: 0.75 });
+    const dosTex = texDos(age);
+    const dos = new THREE.MeshStandardMaterial({ map: dosTex, roughness: 0.75 });
     const bord = matBordCarte();
     const g = new THREE.Group();
     const m = new THREE.Mesh(geoCarte, [bord, bord, face, dos, bord, bord]);
@@ -4058,7 +4074,8 @@ const Table3D = (() => {
     badge.renderOrder = 10;
     badge.visible = false;
     g.add(badge);
-    g.userData = { face, halo, badge, maillage: m };
+    // def : la carte, pour la réalité virtuelle (pas « carte », qui donne un aperçu même face cachée).
+    g.userData = { face, halo, badge, maillage: m, def: c, dos: dosTex };
     m.userData.entite = g;
     return g;
   }
@@ -4319,7 +4336,7 @@ const Table3D = (() => {
         const etiquette = document.createElement('span');
         etiquette.className = 'compte-prod';
         conteneur.append(etiquette);
-        cases[r] = { support, materiaux, etiquette, hauteur: dim.y * k, n: null };
+        cases[r] = { r, support, modele, materiaux, etiquette, hauteur: dim.y * k, n: null };
         x += pas;
       }
     });
@@ -4347,7 +4364,47 @@ const Table3D = (() => {
         m.opacity = n ? m.userData.opacite : m.userData.opacite * 0.4;
         m.needsUpdate = true;
       });
+      if (compteursVR && !c.sprite) creerCompteVR(c, g.userData.pas);
+      if (c.sprite) dessinerCompteVR(c);
     }
+  }
+
+  // Dans le casque, les étiquettes de la page ne se voient pas, et les petits modèles 3D coûtent une dizaine
+  // d'appels de dessin chacun : chaque case devient une icône plate avec son chiffre, toujours tournée vers le joueur.
+  // Créées à la première entrée dans le casque.
+  let compteursVR = false;
+  function majCompteursVR(xr) {
+    if (xr === compteursVR) return;
+    compteursVR = xr;
+    bandeaux.forEach((g) => g && Object.values(g.userData.cases).forEach((c) => {
+      if (xr && !c.sprite) creerCompteVR(c, g.userData.pas);
+      if (c.sprite) c.sprite.visible = xr;
+      c.modele.visible = !xr;
+    }));
+  }
+
+  function creerCompteVR(c, pas) {
+    const [cv, ctx] = toile(160, 160);
+    c.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture(cv), transparent: true }));
+    c.sprite.scale.set(pas * 0.95, pas * 0.95, 1);
+    c.sprite.position.y = pas * 0.42;
+    c.sprite.renderOrder = 12;
+    c.ctxVR = ctx;
+    c.support.add(c.sprite);
+    c.modele.visible = !compteursVR;
+    dessinerCompteVR(c);
+  }
+
+  function dessinerCompteVR(c) {
+    const ctx = c.ctxVR;
+    ctx.clearRect(0, 0, 160, 160);
+    ctx.globalAlpha = c.n ? 1 : 0.4;
+    const icone = typeof Icones !== 'undefined' && Icones.rognee(c.r);
+    if (icone) ctx.drawImage(icone.canvas, 8, 4, 128, 128);
+    ctx.globalAlpha = c.n ? 1 : 0.6;
+    chiffre(ctx, String(c.n || 0), 112, 118, 30);
+    ctx.globalAlpha = 1;
+    c.sprite.material.map.needsUpdate = true;
   }
 
   // À chaque image : les chiffres suivent leur modèle à l'écran.
@@ -4391,6 +4448,7 @@ const Table3D = (() => {
   // intro : premier dressage de la table, tout tombe d'en haut en cascade (une cascade par zone).
   function sync(s, { devant, intro = false }) {
     ombresSales = true;
+    assis = devant;
     voulu.az = devant === 1 ? Math.PI : 0;
     const versLui = devant === 1 ? Math.PI : 0;
     for (const e of entites.values()) if (!e.sortie) e.vivant = false;
@@ -5703,6 +5761,15 @@ const Table3D = (() => {
     const r = renderer.domElement.getBoundingClientRect();
     pointeur.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointeur, camera);
+    viserBiblioRayon(raycaster);
+    renderer.domElement.style.cursor = biblio.survol || biblio.cote ? 'pointer' : '';
+    if (!biblio.carte) return;
+    if (doigt) majApercu();
+    placerApercu(doigt ? r.width / 2 : e.clientX - r.left, doigt ? r.height / 2 : e.clientY - r.top, r, doigt);
+  }
+
+  // Livre de la tablette, côté de page ou carte d'une page sous le rayon. Renvoie le point touché (ou null).
+  function viserBiblioRayon(rc) {
     biblio.survol = null;
     biblio.carte = null;
     biblio.cote = 0;
@@ -5711,7 +5778,7 @@ const Table3D = (() => {
     const cibles = biblio.retour || l || biblio.ouverture ? [] : biblio.livres.filter((x) => x.vol === 0).map((x) => x.g);
     const lisible = l && l.ouv >= 1 && !l.feuille.visible;
     if (lisible) cibles.push(l.pageD, l.pageG);
-    const hit = raycaster.intersectObjects(cibles, true)[0];
+    const hit = rc.intersectObjects(cibles, true)[0];
     if (hit && lisible && (hit.object === l.pageD || hit.object === l.pageG)) {
       const droite = hit.object === l.pageD;
       const q = l.planche + (droite ? 1 : -1);
@@ -5726,10 +5793,7 @@ const Table3D = (() => {
       while (o && !o.userData.livre) o = o.parent;
       biblio.survol = biblio.livres.find((x) => x.g === o) || null;
     }
-    renderer.domElement.style.cursor = biblio.survol || biblio.cote ? 'pointer' : '';
-    if (!biblio.carte) return;
-    if (doigt) majApercu();
-    placerApercu(doigt ? r.width / 2 : e.clientX - r.left, doigt ? r.height / 2 : e.clientY - r.top, r, doigt);
+    return hit ? hit.point : null;
   }
 
   function clicBiblio() {
@@ -6002,19 +6066,25 @@ const Table3D = (() => {
     const r = renderer.domElement.getBoundingClientRect();
     pointeur.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointeur, camera);
+    survol = toucher(raycaster)?.e || null;
+    renderer.domElement.style.cursor = survol && survol.marche && survol.accessible ? 'pointer' : '';
+    if (apercuSurvole()) placerApercu(e.clientX - r.left, e.clientY - r.top, r);
+  }
+
+  // Ce que touche un rayon parmi ce qui se vise : { e, point, distance } ou null.
+  function toucher(rc) {
     const cibles = [];
     for (const en of entites.values()) {
-      if (en.sortie) continue;
+      if (en.sortie || !en.obj.visible) continue;
       const u = en.obj.userData;
       if (u.interieur) cibles.push(u.interieur);
       else if (en.accessible || en.apercu) cibles.push(u.maillage || en.obj);
     }
-    const hit = raycaster.intersectObjects(cibles, true)[0];
+    const hit = rc.intersectObjects(cibles, true)[0];
     let o = hit && hit.object;
     while (o && !o.userData.cle) o = o.parent;
-    survol = o ? entites.get(o.userData.cle) || null : null;
-    renderer.domElement.style.cursor = survol && survol.marche && survol.accessible ? 'pointer' : '';
-    if (apercuSurvole()) placerApercu(e.clientX - r.left, e.clientY - r.top, r);
+    const e = o && entites.get(o.userData.cle);
+    return e ? { e, point: hit.point, distance: hit.distance } : null;
   }
 
   // ---------- Aperçu de ce qui est survolé (bâtiment, carte face visible, monument, découverte) ----------
@@ -6113,6 +6183,8 @@ const Table3D = (() => {
   }
 
   function surRedimension() {
+    // Le casque impose la taille de son image ; la page reprendra la sienne à la sortie.
+    if (renderer.xr.isPresenting) return;
     const l = conteneur.clientWidth || 1;
     const h = conteneur.clientHeight || 1;
     // La fenêtre a pu passer sur un autre écran, plus ou moins fin.
@@ -6181,12 +6253,20 @@ const Table3D = (() => {
   let imagesSansOmbre = 0;
 
   let derniereImage = 0;
+  let dernierRendu = false;          // l'image précédente a été dessinée
+  let dernierDessin = 0;
+  const cameraAvant = new THREE.Matrix4();
 
   function boucle(maintenant) {
-    mesurerQualite(maintenant);
+    // Dans le casque, la finesse de l'image ne se change pas en cours de route : vr.js règle la sienne.
+    // L'heure des images du casque n'est pas toujours celle de la page (Wolvic : 24 s de retard) : on prend celle
+    // de la page, comme tout ce qui programme des animations (performance.now).
+    if (enVR()) {
+      maintenant = performance.now();
+      qualite.attente = maintenant + 1000;
+    } else mesurerQualite(maintenant);
     derniereImage = performance.now();
     avancer(maintenant, true);
-    requestAnimationFrame(boucle);
   }
 
   // ---------- Qualité adaptative ----------
@@ -6199,8 +6279,79 @@ const Table3D = (() => {
     niveau: 0, debut: 0, somme: 0, n: 0, precedente: null, bloque: false,
     echecs: NIVEAUX.map(() => 0), rapide: 0, attente: performance.now() + 3000,
   };
-  const ratioQualite = () => Math.max(0.5, Math.min(devicePixelRatio, 2) * NIVEAUX[qualite.niveau]);
-  const tailleOmbres = () => (MOBILE || qualite.niveau >= 3 ? 1024 : 2048);
+  // Le mode léger plafonne la finesse à un pixel par point, même sur écran fin.
+  const ratioQualite = () => Math.max(0.5, Math.min(devicePixelRatio, leger.actif ? 1 : 2) * NIVEAUX[qualite.niveau]);
+  // Ombres douces tant que la machine suit, plus simples (moins de lectures par pixel) aux derniers niveaux
+  // et en mode léger, et plus d'ombres du tout en mode léger quand même cela rame.
+  const tailleOmbres = () => (MOBILE || leger.actif || qualite.niveau >= 3 ? 1024 : 2048);
+  const typeOmbres = () => {
+    if (leger.actif) return qualite.niveau >= 3 ? null : THREE.PCFShadowMap;
+    if (MOBILE) return THREE.PCFShadowMap;
+    return qualite.niveau >= 3 ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  };
+
+  function appliquerOmbres() {
+    if (soleil.shadow.mapSize.x !== tailleOmbres()) {
+      soleil.shadow.mapSize.setScalar(tailleOmbres());
+      if (soleil.shadow.map) { soleil.shadow.map.dispose(); soleil.shadow.map = null; }
+    }
+    const type = profilVR ? null : typeOmbres();
+    // Allumer ou couper les ombres du soleil change l'état des lumières : three.js recompile seul les matériaux.
+    soleil.castShadow = renderer.shadowMap.enabled = type !== null;
+    if (type !== null && renderer.shadowMap.type !== type) {
+      renderer.shadowMap.type = type;
+      // Le type d'ombre, lui, n'est pas surveillé : on force la recompilation de ce qui est sur la table.
+      scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
+    }
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  // ---------- Mode léger ----------
+  // Pour les petites machines : la salle (murs, cheminée, fenêtres, torches) et les objets posés sur la table
+  // sont cachés, avec leurs lumières et leurs animations ; ombres simples, pas d'anticrénelage, finesse plafonnée,
+  // et quand rien ne bouge l'image n'est redessinée que quelques fois par seconde. Le décor revient le temps
+  // d'une visite à la bibliothèque (les livres sont sur la cheminée).
+  // Choisi avec le bouton « Décor », ou mis tout seul si la machine rame encore au plus bas de la qualité adaptative
+  // (sauf si le joueur a explicitement redemandé le décor complet).
+  const leger = { actif: false, choix: null, decor: [], affiche: true, surAuto: null, lentEnBas: 0 };
+  try {
+    leger.choix = localStorage.getItem('decor');   // 'leger', 'complet' ou null (pas encore choisi)
+    leger.actif = leger.choix === 'leger';
+  } catch { /* stockage indisponible */ }
+
+  function appliquerLeger() {
+    // Sans les feux de la salle, la table s'assombrit : le ciel et le lustre compensent.
+    ciel.intensity = leger.actif || MOBILE ? 0.5 : 0.32;
+    lustre.intensity = leger.actif ? 0.62 : 0.45;
+    scene.background.set(leger.actif ? 0x1c140e : 0x0b0806);
+    majDecor();
+    appliquerOmbres();
+    surRedimension();
+  }
+
+  function majDecor() {
+    // Dans le casque, la salle est toujours là : fusionnée en quelques blocs (vr.js), elle ne coûte presque plus rien.
+    const voir = !leger.actif || profilVR || biblio.actif || biblio.k > 0;
+    if (voir === leger.affiche) return;
+    leger.affiche = voir;
+    leger.decor.forEach((o) => { o.visible = voir; });
+    renderer.shadowMap.needsUpdate = true;
+    // Les lumières du décor changent : recompilation, donc un à-coup qui ne dit rien du rythme normal.
+    qualite.attente = performance.now() + 1000;
+  }
+
+  // auto : décidé par la qualité adaptative, sans retenir de choix du joueur.
+  function choisirLeger(actif, auto = false) {
+    leger.actif = actif;
+    if (!auto) leger.choix = actif ? 'leger' : 'complet';
+    try { localStorage.setItem('decor', actif ? 'leger' : 'complet'); } catch { /* stockage indisponible */ }
+    // Nouvelle donne : la qualité adaptative repart de zéro.
+    Object.assign(qualite, { bloque: false, precedente: null, rapide: 0, attente: performance.now() + 2000 });
+    qualite.echecs.fill(0);
+    leger.lentEnBas = 0;
+    if (renderer) appliquerLeger();   // sinon, init s'en charge
+    return leger.actif;
+  }
 
   function lireNiveauQualite() {
     try {
@@ -6212,26 +6363,25 @@ const Table3D = (() => {
   }
 
   function changerQualite(niveau, maintenant) {
-    const ombresAvant = tailleOmbres();
     qualite.niveau = niveau;
     renderer.setPixelRatio(ratioQualite());
     renderer.setSize(conteneur.clientWidth || 1, conteneur.clientHeight || 1);
-    if (tailleOmbres() !== ombresAvant) {
-      soleil.shadow.mapSize.setScalar(tailleOmbres());
-      if (soleil.shadow.map) { soleil.shadow.map.dispose(); soleil.shadow.map = null; }
-      renderer.shadowMap.needsUpdate = true;
-    }
+    appliquerOmbres();
     qualite.attente = maintenant + 1000;   // le temps que tout se stabilise
     try { localStorage.setItem('qualite3d', String(niveau)); } catch { /* stockage indisponible */ }
   }
 
   function mesurerQualite(maintenant) {
     const dt = maintenant - derniereImage;
-    // Retour d'un autre onglet, gros chargement ponctuel : ce n'est pas le rythme normal.
-    if (maintenant < qualite.attente || !derniereImage || dt > 250) { qualite.debut = maintenant; qualite.somme = qualite.n = 0; return; }
-    qualite.somme += dt;
+    // Juste après un changement (ou un retour sur la page), ce n'est pas encore le rythme normal.
+    if (maintenant < qualite.attente || !derniereImage) { qualite.debut = maintenant; qualite.somme = qualite.n = 0; return; }
+    // Image précédente pas dessinée (mode léger au repos) : cet intervalle ne dit rien du coût du dessin.
+    if (!dernierRendu) return;
+    // Un gros à-coup isolé ne pèse pas plus d'une seconde ; une machine qui ne fait que quelques images
+    // par seconde est bien mesurée (et donc allégée).
+    qualite.somme += Math.min(dt, 1000);
     qualite.n++;
-    if (maintenant - qualite.debut < 1500) return;
+    if (maintenant - qualite.debut < 1500 || qualite.n < 5) return;
     const moy = qualite.somme / qualite.n;
     qualite.debut = maintenant;
     qualite.somme = qualite.n = 0;
@@ -6251,7 +6401,15 @@ const Table3D = (() => {
       qualite.precedente = { niveau: qualite.niveau, moy, baisse: true };
       qualite.rapide = 0;
       changerQualite(qualite.niveau + 1, maintenant);
+    } else if (lent && moy > 40 && !leger.actif && leger.choix !== 'complet') {
+      // Plus rien à baisser et toujours moins de ~25 images par seconde : on passe en mode léger.
+      // (Un écran à 30 Hz, ou un portable en économie d'énergie, reste au-dessus : il garde son décor.)
+      if (++leger.lentEnBas >= 2) {
+        choisirLeger(true, true);
+        if (leger.surAuto) leger.surAuto();
+      }
     } else if (fluide && qualite.niveau > 0 && qualite.echecs[qualite.niveau - 1] < 2) {
+      leger.lentEnBas = 0;
       // Quelques secondes bien fluides avant de remonter d'un cran.
       if (++qualite.rapide >= 3) {
         qualite.rapide = 0;
@@ -6259,8 +6417,11 @@ const Table3D = (() => {
       }
     } else {
       qualite.rapide = 0;
+      if (!lent) leger.lentEnBas = 0;
     }
   }
+  // Rien n'est dessiné tant que la page est cachée : au retour, on laisse le rythme se rétablir avant de mesurer.
+  document.addEventListener('visibilitychange', () => { qualite.attente = performance.now() + 1000; });
 
   // Page en arrière-plan (autre onglet, fenêtre réduite ou masquée) : le navigateur suspend requestAnimationFrame.
   // La partie continue quand même d'avancer (animations de début, cartes jouées par l'adversaire) au rythme
@@ -6268,7 +6429,8 @@ const Table3D = (() => {
   function demarrerHorloge() {
     const tic = () => {
       const maintenant = performance.now();
-      if (maintenant - derniereImage > 250) avancer(maintenant, false);
+      // Page visible mais machine qui ne fait que quelques images par seconde : les images suffisent.
+      if (maintenant - derniereImage > (document.hidden ? 250 : 1000)) avancer(maintenant, false);
     };
     try {
       const code = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 100);'], { type: 'text/javascript' }));
@@ -6280,7 +6442,8 @@ const Table3D = (() => {
 
   // dessiner : faux quand la page est cachée, on ne fait qu'avancer le temps.
   function avancer(maintenant, dessiner) {
-    const dt = Math.min(64, maintenant - avant);
+    // Deux horloges se relaient (images, et minuterie quand la page est cachée) : le temps ne recule jamais.
+    const dt = clamp(maintenant - avant, 0, 64);
     avant = maintenant;
 
     // Caméra : suit la souris pendant le glisser, revient en douceur ensuite.
@@ -6305,14 +6468,17 @@ const Table3D = (() => {
     if (biblio.k > 0) cameraBiblio();
 
     majFonte(maintenant);
-    // Flammes des bougies qui vacillent
+    majDecor();
+    // Flammes des bougies qui vacillent (pas la peine quand le décor est caché, en mode léger)
     const tps = maintenant / 1000;
-    flammes.forEach((f) => {
-      const n = Math.sin(tps * 7.3 + f.ph) * 0.5 + Math.sin(tps * 13.1 + f.ph * 2) * 0.3 + Math.sin(tps * 23 + f.ph) * 0.2;
-      f.lumiere.intensity = f.base * (1 + n * 0.12);
-      f.flamme.scale.set(1 + n * 0.06, 1 + n * 0.15, 1 + n * 0.06);
-    });
-    anims.forEach((a) => a(tps, dt / 1000));
+    if (leger.affiche) {
+      flammes.forEach((f) => {
+        const n = Math.sin(tps * 7.3 + f.ph) * 0.5 + Math.sin(tps * 13.1 + f.ph * 2) * 0.3 + Math.sin(tps * 23 + f.ph) * 0.2;
+        f.lumiere.intensity = f.base * (1 + n * 0.12);
+        f.flamme.scale.set(1 + n * 0.06, 1 + n * 0.15, 1 + n * 0.06);
+      });
+      anims.forEach((a) => a(tps, dt / 1000));
+    }
 
     // Quelque chose bouge sur la table : ses ombres doivent suivre.
     let bouge = ombresSales || tweens.size > 0;
@@ -6337,7 +6503,8 @@ const Table3D = (() => {
       e.obj.position.copy(e.actuel.pos);
       e.obj.position.y += e.lift + Math.sin(e.pop * Math.PI) * 0.25;
       if (int && e.lift > 1e-3) {
-        versCamera.set(camera.position.x - e.obj.position.x, 0, camera.position.z - e.obj.position.z).normalize();
+        const oeil = enVR() ? vr.tete : camera.position;
+        versCamera.set(oeil.x - e.obj.position.x, 0, oeil.z - e.obj.position.z).normalize();
         e.obj.position.addScaledVector(versCamera, e.lift * 0.6);
       }
       e.obj.rotation.set(0, e.actuel.rotY, e.actuel.flip);
@@ -6372,29 +6539,247 @@ const Table3D = (() => {
 
     if (!dessiner) {
       ombresSales = true;   // à recalculer au retour sur la page
+      dernierRendu = false;
       return;
     }
-    if (aViser) {
-      const e = aViser;
+    const xr = enVR();
+    majCompteursVR(xr);
+    if (xr) {
+      // Dans le casque : les mains remplacent la souris, et les chiffres en 3D les étiquettes de la page.
       aViser = null;
-      if (!verrou && !glisse && !biblio.actif) viser(e);
+      vr.avant(maintenant, dt);
+    } else {
+      if (aViser) {
+        const e = aViser;
+        aViser = null;
+        if (!verrou && !glisse && !biblio.actif) viser(e);
+      }
+      majApercu();
+      majBandeaux();
     }
-    majApercu();
-    majBandeaux();
-    // Le décor qui vit tout seul (sablier, chandelles qui fondent) se contente d'ombres rafraîchies ~10 fois par seconde.
-    if (bouge || ++imagesSansOmbre >= 6) {
+    // Le décor qui vit tout seul (sablier, chandelles qui fondent) se contente d'ombres rafraîchies ~10 fois par seconde,
+    // ~4 fois sur une machine qui peine (et dans le casque, qui dessine tout deux fois). Caché (mode léger), il n'en demande plus.
+    if (bouge || (leger.affiche && ++imagesSansOmbre >= (xr || qualite.niveau >= 3 ? 15 : 6))) {
       renderer.shadowMap.needsUpdate = true;
       imagesSansOmbre = 0;
     }
+    if (xr) {
+      // Le casque attend une image à chaque fois, même quand rien ne bouge.
+      dernierDessin = maintenant;
+      dernierRendu = true;
+      renderer.render(scene, vr.camera);
+      return;
+    }
+    // Mode léger, rien ne bouge (ni la table, ni la caméra) : l'image affichée reste valable. On la redessine
+    // quand même ~8 fois par seconde, pour ce qui change sans qu'on le suive (étiquettes, liserés).
+    camera.updateMatrixWorld();
+    const ea = cameraAvant.elements;
+    const cameraBouge = camera.matrixWorld.elements.some((v, i) => Math.abs(v - ea[i]) > 1e-5);
+    cameraAvant.copy(camera.matrixWorld);
+    if (leger.actif && !leger.affiche && !bouge && !cameraBouge && !glisse && maintenant - dernierDessin < 120) {
+      dernierRendu = false;
+      return;
+    }
+    dernierDessin = maintenant;
+    dernierRendu = true;
     renderer.render(scene, camera);
   }
 
+  // ---------- Réalité virtuelle (voir vr.js) ----------
+  // Pendant une session de casque, vr.js fournit sa caméra (dans le support qui porte le joueur), la position de
+  // la tête et ce qu'il faut faire à chaque image. Il lit et touche la table par ici, sans rien changer à l'état du jeu.
+
+  let vr = null;
+  let assis = 0;   // joueur assis côté caméra (0 : côté +z), d'après le dernier sync
+  const enVR = () => !!(vr && renderer && renderer.xr.isPresenting);
+
+  // Profil du casque : pas d'ombres, deux lumières seulement (le ciel et le soleil), salle cachée.
+  // Les autres lumières passent sur un calque que la caméra du casque ne regarde pas (celle de la page, si).
+  let profilVR = false;
+  const CALQUE_PC = 5;
+  const intensites = {};
+  function modeVR(actif) {
+    if (actif === profilVR) return;
+    profilVR = actif;
+    if (actif) {
+      camera.layers.enable(CALQUE_PC);
+      scene.traverse((o) => { if (o.isLight && o !== ciel && o !== soleil) o.layers.set(CALQUE_PC); });
+      Object.assign(intensites, { ciel: ciel.intensity, soleil: soleil.intensity });
+      // Sans le lustre ni les bougies, le ciel et le soleil éclairent seuls la table (matériaux simples,
+      // qui renvoient plus de lumière que les matériaux physiques : un peu moins fort qu'on ne croirait).
+      ciel.intensity = 0.72;
+      soleil.intensity = 0.7;
+      appliquerOmbres();
+      majDecor();
+    } else {
+      soleil.intensity = intensites.soleil;
+      appliquerLeger();   // remet ciel, lustre, ombres et décor
+    }
+  }
+
+  // Ce qui ne bouge pas (ou rarement) et peut être fusionné pour le casque, avec ce qui le fait changer.
+  function statiques() {
+    const liste = [
+      { o: plateauGroupe, sig: () => 1 },
+      // Piste militaire : le pion avance et les jetons de pillage disparaissent, ils restent à part.
+      { o: piste, sig: () => 1, exclure: new Set([pion, ...jetons]) },
+    ];
+    pieces.forEach((g) => { if (g) liste.push({ o: g, sig: () => g.userData.n }); });
+    for (const e of entites.values()) {
+      if (e.cle.startsWith('monmod|') && !e.sortie) liste.push({ o: e.obj, sig: () => e.obj.userData.construites });
+    }
+    // La salle, d'un seul tenant (sous la scène) : certaines pièces vivent (flammes, sablier, chandelles) ;
+    // vr.js les repère en les regardant bouger et les laisse à part. Les livres de la cheminée, immobiles
+    // jusqu'à ce qu'on en ouvre un, restent à part d'office.
+    if (leger.affiche) {
+      liste.push({
+        o: leger.decor, racines: leger.decor, parent: scene, sig: () => 1, mobiles: true,
+        exclure: new Set(biblio.livres.map((l) => l.g)),
+      });
+      // Chaque livre fusionné à part (une vingtaine de pièces chacun), tant que personne n'est à la bibliothèque :
+      // en y entrant, il disparaît de la liste, sa fusion est défaite et il peut s'ouvrir.
+      if (!biblio.actif && !biblio.retour && biblio.k === 0) biblio.livres.forEach((l) => liste.push({ o: l.g, sig: () => 1 }));
+    }
+    return liste;
+  }
+
+  const NETTE = 3;   // finesse des images tenues en main, par rapport à la finesse de base
+  const imagesNettes = new Map();
+
+  const viseable = (e) => !e.sortie && e.obj.visible && (e.obj.userData.interieur || e.accessible || e.apercu);
+
+  // Ce que représente une entité, pour la main qui la prend.
+  function decrire(e) {
+    const u = e.obj.userData;
+    const [type, a, b] = e.cle.split('|');
+    const s = Jeu.etat();
+    const monument = type === 'mon' || type === 'monmod' ? { ji: +a, mi: +b } : null;
+    const decouverte = type === 'dec'
+      ? [...s.decouvertesVisibles, ...s.joueurs.flatMap((j) => j.decouvertes)].find((d) => String(d.id) === a) || null
+      : null;
+    const carte = u.def || u.carte || null;
+    return {
+      cle: e.cle,
+      carte,
+      marche: e.marche || null,
+      accessible: !!e.accessible,
+      monument,
+      decouverte,
+      // Carte ou tuile posée à plat (sinon : un modèle 3D, bâtiment ou monument).
+      plat: !u.interieur && !u.monument,
+      taille: carte ? [CARTE.l, CARTE.p] : decouverte ? [0.9, 0.56] : [0.96, 0.645],
+      // Images déjà prêtes (face et dos), le temps que l'image nette soit dessinée.
+      tex: u.face ? u.face.map : u.mat ? u.mat.map : null,
+      dos: u.dos || null,
+    };
+  }
+
+  // Image très nette de ce que montre une entité (carte, monument, découverte), pour la lire de près dans le casque.
+  function imageNette(info) {
+    const s = Jeu.etat();
+    let cle;
+    let faire;
+    if (info.carte) {
+      const c = info.carte;
+      cle = 'carte|' + c.id;
+      faire = () => new Promise((ok) => {
+        const fin = (im) => {
+          const [cv, ctx] = toileCarte(NETTE);
+          peindreCarte(ctx, c, im);
+          ok(cv);
+        };
+        const url = typeof Modeles !== 'undefined' && Modeles.image(c);
+        if (!url) return fin(null);
+        const im = new Image();
+        im.onload = () => fin(im);
+        im.onerror = () => fin(null);
+        im.src = url;
+      });
+    } else if (info.monument) {
+      const m = s.joueurs[info.monument.ji].monuments[info.monument.mi];
+      cle = `mon|${m.def.id}|${m.construites}`;
+      faire = () => {
+        const [cv, ctx] = toile(384 * NETTE, 260 * NETTE);
+        ctx.scale(NETTE, NETTE);
+        peindreMonument(ctx, m);
+        return Promise.resolve(cv);
+      };
+    } else if (info.decouverte) {
+      cle = 'dec|' + info.decouverte.id;
+      faire = () => {
+        const [cv, ctx] = toile(320 * NETTE, 200 * NETTE);
+        ctx.scale(NETTE, NETTE);
+        peindreDecouverte(ctx, info.decouverte);
+        return Promise.resolve(cv);
+      };
+    } else return Promise.resolve(null);
+    if (!imagesNettes.has(cle)) imagesNettes.set(cle, faire());
+    return imagesNettes.get(cle);
+  }
+
+  // Entité visable la plus proche d'un point (à moins de `rayon`), pour la main qui se pose dessus.
+  const centre = new THREE.Vector3();
+  function proche(p, rayon, exclure) {
+    let meilleur = null;
+    let dMin = rayon;
+    for (const e of entites.values()) {
+      if (!viseable(e) || e === exclure) continue;
+      const u = e.obj.userData;
+      centre.copy(e.obj.position);
+      if (u.interieur) centre.y += (u.hauteur || 0.3) * 0.4;
+      if (u.monument) centre.y += 0.3;
+      const d = centre.distanceTo(p);
+      if (d < dMin) { dMin = d; meilleur = e; }
+    }
+    return meilleur;
+  }
+
+  const apiVR = {
+    brancher(h) { vr = h; },
+    contexte: () => ({ renderer, scene, camera }),
+    modeVR,
+    statiques,
+    assis: () => assis,
+    verrou: () => verrou,
+    toucher,
+    proche,
+    decrire,
+    imageNette,
+    survoler(e) { survol = e; },
+    // Carte prise en main : l'original est caché le temps qu'une copie nette vive dans la main.
+    cacher(e, cache) { e.obj.visible = !cache; ombresSales = true; },
+    // Carte jouée depuis la main : elle repart de là où est la main (construction, vente, monument).
+    depuisMain(e, pos) {
+      e.obj.visible = true;
+      e.actuel.pos.copy(pos);
+      e.actuel.flip = 0;
+      ombresSales = true;
+    },
+    entite: (cle) => entites.get(cle),
+    tresor: (ji) => pieces[ji] || null,
+    biblio: {
+      viser: viserBiblioRayon,
+      clic: clicBiblio,
+      etat: () => ({ survol: biblio.survol, cote: biblio.cote, carte: biblio.carte, k: biblio.k }),
+      image: imageBiblio,
+      // Tête de la caméra devant la cheminée, et livre ouvert devant elle (avec l'ouverture de la caméra de la page).
+      poses() {
+        calculerPoses();
+        return { tete: poses.cheminee, livre: poses.lecture, fov: camera.fov, aspect: camera.aspect };
+      },
+    },
+  };
+
   return {
+    vr: apiVR,
     init, sync, vente, imageCarte, imageCarteComplete, imageCout, imageEffet,
     introPreparer, asseoir, introPlateau, introBandeaux, introTapis, introDetails,
     sousPointeur, versEcran, marquer,
     allumerBougies, figerBougies,
     verrouiller: (v) => { verrou = v; },
+    // Mode léger : estLeger() le dit, leger(actif) le choisit (retenu d'une partie à l'autre).
+    estLeger: () => leger.actif,
+    leger: (actif) => choisirLeger(actif),
     // Position du fanion sur la carte, en fraction de la carte (pour l'animation de sortie).
     fanion: (c) => ({
       x: FANION.x0 / CW, y: FANION.haut / CH, l: FANION.l / CW, h: hauteurFanion(c) / CH,
