@@ -1,0 +1,1885 @@
+// Réalité virtuelle dans le navigateur (WebXR), pensée pour le Pico 4 et les casques du même genre.
+// Le joueur est assis à sa place devant la table, à l'échelle : 1 unité de la table = 10 cm. Plutôt que de
+// grossir le joueur, on multiplie par 10 les positions que donne le casque (tête, yeux, manettes) : la table
+// garde ses unités, et tout ce qui en dépend (étiquettes, brouillard, lumières, ombres) reste celui du PC.
+//
+// Manettes (les deux mains font la même chose) :
+//   gâchette index        prendre une carte (de près, ou au laser : elle vole jusqu'à la main) ; cliquer sur une interface
+//   gâchette majeur       construire la carte tenue
+//   A / X                 fiche de la carte tenue (s'ouvre et se ferme)
+//   B / Y                 bibliothèque (y aller, en revenir)
+//   joystick haut / bas   hauteur du siège ; appui sur le joystick : se recentrer
+// Une carte du marché approchée d'un de ses monuments s'y aimante (relâcher : bâtir l'étape) ; approchée de son
+// trésor, elle s'y aimante aussi (relâcher : vendre). Relâchée ailleurs, elle retourne à sa place en glissant.
+// Les fenêtres de la page (choix, livre des noms, règles…) s'affichent sur des panneaux cliquables au laser.
+const VR = (() => {
+  // ---------- requestAnimationFrame pendant la session ----------
+  // Pendant une session, le navigateur peut suspendre requestAnimationFrame (la page n'est plus affichée).
+  // Les boucles du jeu (curseurs, modèles animés…) passent donc par ici : servies par la page hors du casque,
+  // par l'image du casque pendant la session.
+  const rafNatif = window.requestAnimationFrame.bind(window);
+  let attente = new Map();
+  let numero = 0;
+  let pompe = 0;
+  let enSession = false;
+  function vider(t) {
+    pompe = 0;
+    const lot = attente;
+    attente = new Map();
+    lot.forEach((f) => {
+      try { f(t); } catch (err) { console.error(err); }
+    });
+  }
+  window.requestAnimationFrame = (f) => {
+    attente.set(++numero, f);
+    if (!enSession && !pompe) pompe = rafNatif(vider);
+    return numero;
+  };
+  window.cancelAnimationFrame = (id) => { attente.delete(id); };
+
+  // ---------- Minuteurs pendant la session ----------
+  // Pendant la session, le navigateur peut tenir la page pour « en arrière-plan » et espacer ses minuteurs
+  // jusqu'à plusieurs secondes (Wolvic) : le livre, les fenêtres, tout ce qui attend un setTimeout traînait.
+  // Chaque minuteur garde son minuteur natif, et l'image du casque déclenche aussi ceux qui sont échus :
+  // le premier des deux l'exécute.
+  const natifs = {
+    st: window.setTimeout.bind(window), ct: window.clearTimeout.bind(window),
+    si: window.setInterval.bind(window), ci: window.clearInterval.bind(window),
+  };
+  const minuteurs = new Map();   // id → { f, args, echeance, periode, natif }
+  let numeroMinuteur = 1 << 24;   // à l'écart des numéros du navigateur
+  function declencher(id, parImage) {
+    const m = minuteurs.get(id);
+    if (!m) return;
+    if (m.periode === null) {
+      minuteurs.delete(id);
+      natifs.ct(m.natif);
+    } else {
+      // Intervalle déjà servi par l'image du casque : le minuteur natif qui suit arrive trop tôt.
+      if (!parImage && performance.now() < m.echeance - 2) return;
+      m.echeance = performance.now() + m.periode;
+    }
+    try { m.f(...m.args); } catch (err) { console.error(err); }
+  }
+  window.setTimeout = (f, ms = 0, ...args) => {
+    if (typeof f !== 'function') return natifs.st(f, ms, ...args);
+    const id = ++numeroMinuteur;
+    const delai = Math.max(0, +ms || 0);
+    minuteurs.set(id, { f, args, echeance: performance.now() + delai, periode: null, natif: natifs.st(() => declencher(id, false), delai) });
+    return id;
+  };
+  window.setInterval = (f, ms = 0, ...args) => {
+    if (typeof f !== 'function') return natifs.si(f, ms, ...args);
+    const id = ++numeroMinuteur;
+    const periode = Math.max(4, +ms || 0);
+    minuteurs.set(id, { f, args, echeance: performance.now() + periode, periode, natif: natifs.si(() => declencher(id, false), periode) });
+    return id;
+  };
+  const arreter = (id) => {
+    const m = minuteurs.get(id);
+    if (!m) { natifs.ct(id); natifs.ci(id); return; }
+    minuteurs.delete(id);
+    if (m.periode === null) natifs.ct(m.natif); else natifs.ci(m.natif);
+  };
+  window.clearTimeout = arreter;
+  window.clearInterval = arreter;
+  function echus() {
+    const t = performance.now();
+    for (const [id, m] of [...minuteurs]) if (m.echeance <= t) declencher(id, true);
+  }
+
+  const casque = /Pico|OculusBrowser|Quest|Wolvic/i.test(navigator.userAgent);
+  if (typeof THREE === 'undefined') return { casque, brancherJeu() {}, demarrer() {}, actif: () => false };
+
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const douce = (k) => 1 - (1 - k) ** 3;
+  const ECHELLE = 10;                        // unités de la table par mètre
+  const SIEGE = { y: 4.6, z: 9.2 };          // tête du joueur assis : 46 cm au-dessus de la table, au bord, côté +z
+  const HAUT = V(0, 1, 0);
+  // Carte tenue, dans le repère de la poignée : au-dessus du poing, la face vers les yeux, le haut penché en arrière.
+  const TENUE = { pos: V(0, 0.75, -0.55), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.6, 0, 0)), echelle: 1.4 };
+  // Une carte posée sur la table a sa face vers le haut (+y) ; la copie tenue en main a sa face vers +z.
+  const qPlat = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2);
+  const POLICE = 'system-ui, "Segoe UI", sans-serif';
+  const COUL = { parchemin: '#efe3c6', encre: '#2a1e12', or: '#c9971f', bois: '#2b2118', vert: '#4fc768', rouge: '#e0473c' };
+
+  let jeu = null;     // branché par ui.js : joueur, peutJouer, jouer, marquer, avis
+  let T = null;       // Table3D.vr
+  let renderer = null;
+  let scene = null;
+  let session = null;
+  let camVR = null;   // caméra du casque (three.js), dont on étire les poses
+  let mains = [];
+  let mainActive = null;
+  let lieu = null;    // 'table' ou 'biblio'
+  let assisVR = null;
+  let aRecentrer = 0;
+  let images = 0;
+  let hauteur = 0;
+  try { hauteur = clamp(+localStorage.getItem('vr-hauteur') || 0, -3, 4); } catch { /* stockage indisponible */ }
+
+  const support = new THREE.Group();   // porte le joueur : tête et manettes y vivent, en unités de la table
+  const tete = new THREE.PerspectiveCamera(70, 1, 0.2, 400);
+  support.add(tete);
+  const posTete = V();
+  const rc = new THREE.Raycaster();
+  const tmpV = V();
+  const tmpQ = new THREE.Quaternion();
+  const tmpS = V();
+
+  // ---------- Entrée et sortie du casque ----------
+
+  function demarrer() {
+    T = Table3D.vr;
+    ({ renderer, scene } = T.contexte());
+    T.brancher({ camera: tete, tete: posTete, avant });
+    mains = [0, 1].map(creerMain);
+    Fondu.creer();
+    const b = document.getElementById('btn-vr');
+    if (!b) return;
+    b.addEventListener('click', basculer);
+    if (navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then((ok) => { b.hidden = !ok; }).catch(() => {});
+  }
+
+  async function basculer() {
+    if (session) { session.end(); return; }
+    let s;
+    try {
+      // 'layers' : pour pouvoir, plus tard, dessiner plus fin que la couche classique (plafonnée par le Pico).
+      s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'layers'] });
+    } catch (err) {
+      jeu.avis(`Le casque n'a pas pu démarrer (${err.message}).`);
+      return;
+    }
+    renderer.xr.setReferenceSpaceType('local');
+    renderer.xr.setFramebufferScaleFactor(Qualite.echelle());
+    try {
+      await renderer.xr.setSession(s);
+    } catch (err) {
+      s.end().catch(() => {});
+      jeu.avis(`Le casque n'a pas pu démarrer (${err.message}).`);
+      return;
+    }
+    session = s;
+    enSession = true;
+    s.addEventListener('end', sortir);
+    camVR = renderer.xr.getCamera(tete);
+    scene.add(support);
+    lieu = null;
+    assisVR = null;
+    aRecentrer = 0;
+    Qualite.debut();
+    Allege.entrer();
+    Panneaux.ouvrir();
+    Curseurs.vr(null);
+    document.getElementById('btn-vr').textContent = 'Quitter la VR';
+  }
+
+  function sortir() {
+    for (const m of mains) {
+      if (m.tenue) poserSansAnimation(m.tenue);
+      m.tenue = null;
+      fermerFiche(m);
+      m.halo.visible = false;
+      m.bulle.sprite.visible = false;
+    }
+    retours.forEach((r) => poserSansAnimation(r));
+    retours.length = 0;
+    session = null;
+    enSession = false;
+    camVR = null;
+    scene.remove(support);
+    Allege.sortir();
+    Panneaux.fermer();
+    ApercuBiblio.cacher();
+    Adversaire.cacher();
+    T.survoler(null);
+    Curseurs.vr(undefined);
+    document.getElementById('btn-vr').textContent = 'Casque VR';
+    if (attente.size && !pompe) pompe = rafNatif(vider);
+    dispatchEvent(new Event('resize'));
+  }
+
+  // ---------- À chaque image du casque (appelé par table3d.js juste avant de dessiner) ----------
+
+  let coutScript = 0;   // temps moyen passé ici à chaque image (ms)
+  function avant(maintenant, dt) {
+    const t0 = performance.now();
+    vider(maintenant);
+    echus();
+    if (session && camVR) image(maintenant, dt);
+    coutScript += (performance.now() - t0 - coutScript) * 0.05;
+  }
+
+  function image(maintenant, dt) {
+    etirerPoses();
+    support.updateMatrixWorld(true);
+    const e = camVR.matrix.elements;
+    posTete.set(e[12], e[13], e[14]).applyMatrix4(support.matrixWorld);
+
+    majLieu();
+    Fondu.maj(dt);
+    if (aRecentrer > 0 && --aRecentrer === 0) { recentrer(); Panneaux.placer(); }
+    Allege.maj();
+    // La page n'est interrogée que quelques fois par seconde (chaque lecture de sa mise en page coûte).
+    if (++images % 4 === 0) {
+      Panneaux.maj(maintenant);
+      Clavier.maj();
+    }
+
+    const libre = !T.verrou() && Fondu.valeur() < 0.3;
+    // La main active passe en dernier : dans la bibliothèque, c'est elle qui décide de ce qui est visé.
+    const ordre = mainActive === mains[0] ? [mains[1], mains[0]] : mains;
+    let survol = null;
+    for (const m of ordre) {
+      const s = majMain(m, maintenant, dt, libre);
+      if (s) survol = s;
+    }
+    T.survoler(lieu === 'table' ? survol : null);
+    majRetours(maintenant);
+    ApercuBiblio.maj();
+    Adversaire.maj(dt);
+    envoyerCurseur();
+    Qualite.maj(maintenant);
+  }
+
+  // Le casque donne ses positions en mètres : on les passe en unités de la table (×10). three.js les réécrit
+  // à chaque nouvelle pose ; sans nouvelle pose (suivi perdu), la matrice déjà étirée ne l'est pas une deuxième fois.
+  function etirer(o) {
+    const e = o.matrix.elements;
+    const d = o.userData.etire;
+    if (d && d[0] === e[12] && d[1] === e[13] && d[2] === e[14]) return;
+    e[12] *= ECHELLE;
+    e[13] *= ECHELLE;
+    e[14] *= ECHELLE;
+    o.userData.etire = [e[12], e[13], e[14]];
+  }
+
+  function etirerPoses() {
+    etirer(camVR);
+    camVR.cameras.forEach(etirer);
+    for (const m of mains) { etirer(m.rayon); etirer(m.prise); }
+  }
+
+  // ---------- Siège, recentrage, bibliothèque ----------
+
+  const lacetDe = (q) => new THREE.Euler().setFromQuaternion(q, 'YXZ').y;
+
+  // Où doit être la tête : à sa place à table (selon le côté où le joueur est assis), ou devant la cheminée.
+  function repere() {
+    if (lieu === 'biblio') {
+      const p = T.biblio.poses();
+      return { pos: p.tete.pos.clone(), lacet: lacetDe(p.tete.quat), quat: p.tete.quat.clone() };
+    }
+    const loin = assisVR === 1;
+    const lacet = loin ? Math.PI : 0;
+    return { pos: V(0, SIEGE.y + hauteur, loin ? -SIEGE.z : SIEGE.z), lacet, quat: new THREE.Quaternion().setFromAxisAngle(HAUT, lacet) };
+  }
+
+  // Le support est tourné et déplacé pour que la tête soit à sa place, le regard dans l'axe de la table.
+  function recentrer() {
+    const cible = repere();
+    const e = camVR.matrix.elements;
+    const local = V(e[12], e[13], e[14]);
+    const lacet = lacetDe(tmpQ.setFromRotationMatrix(camVR.matrix));
+    support.rotation.set(0, cible.lacet - lacet, 0);
+    support.position.copy(cible.pos).sub(local.applyAxisAngle(HAUT, support.rotation.y));
+    support.updateMatrixWorld(true);
+  }
+
+  function hausser(dy) {
+    const avant = hauteur;
+    hauteur = clamp(hauteur + dy, -3, 4);
+    if (lieu !== 'table' || hauteur === avant) return;
+    support.position.y += hauteur - avant;
+    Panneaux.placer();
+    clearTimeout(hausser.minuterie);
+    hausser.minuterie = setTimeout(() => {
+      try { localStorage.setItem('vr-hauteur', String(hauteur)); } catch { /* stockage indisponible */ }
+    }, 500);
+  }
+
+  // Changement de côté de table (nouvelle partie) ou passage à la bibliothèque : fondu au noir, on se déplace, fondu.
+  function majLieu() {
+    const b = Table3D.biblio.etat();
+    const nouveau = b.actif && !b.retour ? 'biblio' : 'table';
+    const assis = T.assis();
+    if (nouveau === lieu && assis === assisVR) return;
+    const premier = lieu === null;
+    lieu = nouveau;
+    assisVR = assis;
+    if (lieu === 'biblio') mains.forEach((m) => { if (m.tenue) retour(m, performance.now()); });
+    // Au début, le casque met quelques images à trouver la tête : on attend avant de la placer.
+    if (premier) aRecentrer = 12;
+    else Fondu.enchainer(() => { recentrer(); Panneaux.placer(); });
+  }
+
+  function basculerBiblio() {
+    const b = document.getElementById('btn-bibliotheque');
+    if (b) b.click();
+  }
+
+  // ---------- Fondu au noir (changement de place) ----------
+
+  const Fondu = (() => {
+    let boule = null;
+    let v = 0;
+    let cible = 0;
+    let apres = null;
+    return {
+      creer() {
+        boule = new THREE.Mesh(
+          new THREE.SphereGeometry(1.5, 16, 12),
+          new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false }),
+        );
+        boule.renderOrder = 1000;
+        boule.visible = false;
+        tete.add(boule);
+      },
+      enchainer(f) { cible = 1; apres = f; },
+      valeur: () => v,
+      maj(dt) {
+        v = clamp(v + (cible ? 1 : -1) * dt / 180, 0, 1);
+        if (v >= 1 && apres) { const f = apres; apres = null; f(); cible = 0; }
+        boule.material.opacity = v;
+        boule.visible = v > 0;
+      },
+    };
+  })();
+
+  // ---------- Manettes ----------
+
+  // Laser : un fil blanc dans une gaine sombre, visible sur le bois clair comme sur les cartes blanches ;
+  // son point d'arrivée (blanc cerclé de sombre) est dessiné par-dessus tout.
+  const geoLaser = new THREE.BoxGeometry(0.012, 0.012, 1).translate(0, 0, -0.5);
+  const matLaser = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
+  const geoGaine = new THREE.BoxGeometry(0.034, 0.034, 1).translate(0, 0, -0.5);
+  const matGaine = new THREE.MeshBasicMaterial({ color: 0x1a1208, transparent: true, opacity: 0.35, depthWrite: false });
+  const geoPoint = new THREE.SphereGeometry(1, 12, 8);
+  const matPoint = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, depthWrite: false, transparent: true });
+  const matContour = new THREE.MeshBasicMaterial({ color: 0x1a1208, side: THREE.BackSide, depthTest: false, depthWrite: false, transparent: true, opacity: 0.8 });
+
+  // Manette stylisée : une poignée sombre et l'anneau doré du dessus. Pas d'ombre : elle bouge sans cesse.
+  function modeleManette() {
+    const g = new THREE.Group();
+    const corps = new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.6 });
+    const dore = new THREE.MeshStandardMaterial({ color: 0xc9971f, roughness: 0.35, metalness: 0.5, emissive: 0x3a2600 });
+    const poignee = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 1.0, 16), corps);
+    poignee.rotation.x = Math.PI / 2 - 0.25;
+    poignee.position.set(0, -0.05, 0.12);
+    const dessus = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 20), corps);
+    dessus.position.set(0, 0.12, -0.42);
+    dessus.rotation.x = 0.35;
+    const anneau = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 8, 32), dore);
+    anneau.position.set(0, 0.15, -0.5);
+    anneau.rotation.x = Math.PI / 2 + 0.35;
+    g.add(poignee, dessus, anneau);
+    return g;
+  }
+
+  function creerMain(i) {
+    const rayon = renderer.xr.getController(i);
+    const prise = renderer.xr.getControllerGrip(i);
+    support.add(rayon, prise);
+    const laser = new THREE.Mesh(geoLaser, matLaser);
+    const gaine = new THREE.Mesh(geoGaine, matGaine);
+    laser.add(gaine);
+    laser.renderOrder = 28;
+    gaine.renderOrder = 27;
+    const point = new THREE.Mesh(geoPoint, matPoint);
+    const contour = new THREE.Mesh(geoPoint, matContour);
+    contour.scale.setScalar(1.6);
+    point.add(contour);
+    point.renderOrder = 31;
+    contour.renderOrder = 30;
+    laser.visible = point.visible = false;
+    rayon.add(laser, point);
+    prise.add(modeleManette());
+    const surbrillance = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.22, depthWrite: false }),
+    );
+    surbrillance.visible = false;
+    const m = {
+      i, rayon, prise, laser, point, surbrillance,
+      source: null, av: {}, tenue: null, visee: null, survolPage: null,
+      halo: creerHalo(), bulle: creerBulle(), fiche: null,
+    };
+    scene.add(m.halo);
+    rayon.addEventListener('connected', (e) => { m.source = e.data; });
+    rayon.addEventListener('disconnected', () => {
+      if (m.tenue) retour(m, performance.now());
+      m.source = null;
+    });
+    return m;
+  }
+
+  function vibrer(m, force, ms) {
+    const h = m.source && m.source.gamepad && m.source.gamepad.hapticActuators && m.source.gamepad.hapticActuators[0];
+    if (!h || !h.pulse) return;
+    try { Promise.resolve(h.pulse(force, ms)).catch(() => {}); } catch { /* vibreur indisponible */ }
+  }
+
+  // Boutons au format « xr-standard » : 0 gâchette, 1 gâchette majeur, 3 joystick, 4 A/X, 5 B/Y.
+  function lire(m) {
+    const gp = m.source && m.source.gamepad;
+    if (!gp) return null;
+    const b = (n) => !!(gp.buttons[n] && gp.buttons[n].pressed);
+    const etat = { index: b(0), majeur: b(1), stick: b(3), bas: b(4), haut: b(5) };
+    const f = {};
+    for (const k of Object.keys(etat)) f[k] = etat[k] && !m.av[k];
+    m.av = etat;
+    etat.f = f;
+    etat.ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
+    return etat;
+  }
+
+  const autreTenue = (m) => mains.find((x) => x !== m && x.tenue)?.tenue.e || null;
+
+  // Une main libre vise ; une main qui tient une carte la mène. Renvoie l'entité de la table survolée.
+  function majMain(m, maintenant, dt, libre) {
+    const b = lire(m);
+    m.laser.visible = m.point.visible = false;
+    m.visee = null;
+    if (!b) {
+      surligner(m, null);
+      // Manette perdue (posée, éteinte) : la carte tenue retourne à sa place.
+      if (m.tenue) retour(m, maintenant);
+      return null;
+    }
+    if (b.f.index || b.f.majeur || b.f.bas || b.f.haut) mainActive = m;
+    if (Math.abs(b.ay) > 0.3) hausser(-b.ay * (dt / 1000) * 2.5);
+    if (b.f.stick) Fondu.enchainer(() => { recentrer(); Panneaux.placer(); });
+    if (m.tenue) {
+      surligner(m, null);
+      majTenue(m, b, maintenant, dt);
+      return null;
+    }
+    // Comme le bouton « Bibliothèque » de la page : utilisable même quand la table est verrouillée.
+    if (b.f.haut && Fondu.valeur() < 0.3) basculerBiblio();
+
+    m.rayon.matrixWorld.decompose(tmpV, tmpQ, tmpS);
+    const dir = V(0, 0, -1).applyQuaternion(tmpQ);
+    rc.set(tmpV.clone(), dir);
+    rc.far = 60;
+
+    const page = Panneaux.toucher(rc);
+    let proche = null;
+    let cible = null;
+    let pointTable = null;
+    if (lieu === 'table' && libre) {
+      m.prise.getWorldPosition(tmpS);
+      proche = T.proche(tmpS, 0.8, autreTenue(m));
+      const h = T.toucher(rc);
+      if (h && h.e !== autreTenue(m)) cible = h;
+    }
+    let pointBiblio = null;
+    if (lieu === 'biblio' && libre && !page) pointBiblio = T.biblio.viser(rc);
+
+    // De près, la main prend directement ; sinon le plus proche du panneau ou de la carte visée.
+    if (proche && !(page && page.distance < 1.5)) {
+      surligner(m, null);
+      if (b.f.index) prendre(m, proche, 'pres', maintenant);
+      return proche;
+    }
+    if (page && (!cible || page.distance < cible.distance)) {
+      montrerLaser(m, page.distance);
+      surligner(m, page);
+      if (page.page) m.visee = { page: page.page };
+      if (b.f.index) {
+        Panneaux.cliquer(page);
+        vibrer(m, 0.25, 15);
+      }
+      return null;
+    }
+    surligner(m, null);
+    if (pointBiblio) {
+      montrerLaser(m, rc.ray.origin.distanceTo(pointBiblio));
+      if (b.f.index) T.biblio.clic();
+      return null;
+    }
+    if (cible) {
+      montrerLaser(m, cible.distance);
+      m.visee = { table: { x: +cible.point.x.toFixed(2), z: +cible.point.z.toFixed(2), cle: cible.e.cle } };
+      if (cible.e !== m.dernierSurvol) vibrer(m, 0.08, 8);
+      m.dernierSurvol = cible.e;
+      if (b.f.index) prendre(m, cible.e, 'laser', maintenant);
+      return cible.e;
+    }
+    m.dernierSurvol = null;
+    // Main tournée vers le centre de la table : un laser discret pour viser le marché.
+    if (lieu === 'table' && dir.y < -0.05) {
+      const t = (0.02 - rc.ray.origin.y) / dir.y;
+      pointTable = rc.ray.origin.clone().addScaledVector(dir, t);
+      if (Math.abs(pointTable.x) < 4.6 && Math.abs(pointTable.z) < 2.3) {
+        montrerLaser(m, t);
+        m.visee = { table: { x: +pointTable.x.toFixed(2), z: +pointTable.z.toFixed(2), cle: null } };
+      }
+    }
+    return null;
+  }
+
+  function montrerLaser(m, distance) {
+    m.laser.visible = m.point.visible = true;
+    m.laser.scale.z = distance;
+    m.point.position.set(0, 0, -distance);
+    m.point.scale.setScalar(0.035 + distance * 0.004);
+  }
+
+  // Liseré clair sur l'élément d'interface (ou la touche du clavier) sous le laser.
+  function surligner(m, page) {
+    const s = m.surbrillance;
+    const r = page && (page.clavier ? Clavier.rect(page.touche) : Panneaux.rectInteractif(page));
+    if (!r) {
+      s.visible = false;
+      m.survolPage = null;
+      return;
+    }
+    if (s.parent !== r.mesh) r.mesh.add(s);
+    s.position.set(r.u, r.v, 0.002);
+    s.scale.set(r.l, r.h, 1);
+    s.visible = true;
+    if (m.survolPage !== r.cle) vibrer(m, 0.06, 6);
+    m.survolPage = r.cle;
+  }
+
+  // ---------- Prendre une carte, la tenir, la rendre ----------
+
+  const texturesNettes = new WeakMap();
+  function textureNette(cv) {
+    if (!texturesNettes.has(cv)) {
+      const t = new THREE.CanvasTexture(cv);
+      t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      texturesNettes.set(cv, t);
+    }
+    return texturesNettes.get(cv);
+  }
+
+  // Copie de la carte (ou de la tuile) qui vit dans la main : face très nette, sans ombre, toujours bien éclairée.
+  function creerCopie(info) {
+    const [l, p] = info.taille;
+    const face = new THREE.MeshBasicMaterial({ map: info.tex || null });
+    const dos = new THREE.MeshBasicMaterial({ map: info.dos || null, color: info.dos ? 0xffffff : 0x9c7a3e });
+    const bord = new THREE.MeshBasicMaterial({ color: 0xe8dcc2 });
+    const copie = new THREE.Mesh(new THREE.BoxGeometry(l, p, 0.014), [bord, bord, bord, bord, face, dos]);
+    copie.renderOrder = 5;
+    scene.add(copie);
+    T.imageNette(info).then((cv) => {
+      if (!cv || !copie.parent) return;
+      face.map = textureNette(cv);
+      face.needsUpdate = true;
+    });
+    return copie;
+  }
+
+  function detruireCopie(copie) {
+    scene.remove(copie);
+    copie.geometry.dispose();
+    copie.material.forEach((m) => m.dispose());
+  }
+
+  // Pose de la carte sur la table (ou au-dessus du modèle, pour un bâtiment ou un monument).
+  function poseOrigine(e, info, sortie) {
+    if (info.plat) {
+      sortie.pos.copy(e.obj.position);
+      sortie.quat.copy(e.obj.quaternion).multiply(qPlat);
+      sortie.echelle = 1;
+    } else {
+      sortie.pos.copy(e.obj.position).add(V(0, 0.6, 0));
+      tmpV.copy(posTete).sub(sortie.pos);
+      sortie.quat.setFromAxisAngle(HAUT, Math.atan2(tmpV.x, tmpV.z));
+      sortie.echelle = 0.3;
+    }
+    return sortie;
+  }
+
+  const pose = () => ({ pos: V(), quat: new THREE.Quaternion(), echelle: 1 });
+
+  function poseMain(m, sortie) {
+    const o = m.prise.visible ? m.prise : m.rayon;
+    o.matrixWorld.decompose(tmpV, tmpQ, tmpS);
+    sortie.pos.copy(TENUE.pos).applyQuaternion(tmpQ).add(tmpV);
+    sortie.quat.copy(tmpQ).multiply(TENUE.quat);
+    sortie.echelle = TENUE.echelle;
+    return sortie;
+  }
+
+  function appliquerPose(o, p) {
+    o.position.copy(p.pos);
+    o.quaternion.copy(p.quat);
+    o.scale.setScalar(p.echelle);
+  }
+
+  function prendre(m, e, mode, maintenant) {
+    const info = T.decrire(e);
+    if (e === autreTenue(m)) return;
+    // Seule une carte libre du marché, à son tour, peut être jouée : tout le reste se prend pour être lu.
+    const actionnable = !!(info.marche && info.accessible && jeu.peutJouer());
+    const copie = creerCopie(info);
+    const depart = poseOrigine(e, info, pose());
+    appliquerPose(copie, depart);
+    if (info.plat) T.cacher(e, true);
+    m.tenue = {
+      e, info, copie, actionnable, depart, t0: maintenant, duree: mode === 'laser' ? 230 : 130,
+      aimant: null, dernierAimant: null, mix: 0, refus: 0, fiche: false,
+    };
+    if (actionnable) jeu.marquer(info.carte.uid);
+    vibrer(m, 0.4, 30);
+    Sons.jouer('carte');
+  }
+
+  const cibleMain = pose();
+  const cibleZone = pose();
+  const courante = pose();
+
+  function majTenue(m, b, maintenant, dt) {
+    const t = m.tenue;
+    // La carte a quitté la table entre-temps (partie terminée, nouvelle partie…) : la copie disparaît.
+    if (T.entite(t.e.cle) !== t.e || t.e.sortie) {
+      abandonner(m);
+      return;
+    }
+    if (t.actionnable && !jeu.peutJouer()) {
+      t.actionnable = false;
+      jeu.marquer(null);
+    }
+    poseMain(m, cibleMain);
+    if (t.actionnable) majAimant(m, t, cibleMain.pos);
+    t.mix += ((t.aimant ? 1 : 0) - t.mix) * (1 - Math.exp(-dt / 70));
+    const z = t.aimant || t.dernierAimant;
+    if (z && t.mix > 1e-3) {
+      cibleZone.pos.copy(cibleMain.pos).lerp(z.pose.pos, 0.85 * t.mix);
+      cibleZone.quat.copy(cibleMain.quat).slerp(z.pose.quat, 0.85 * t.mix);
+      cibleZone.echelle = cibleMain.echelle + (1.05 - cibleMain.echelle) * t.mix;
+    } else {
+      appliquerVers(cibleZone, cibleMain);
+    }
+    // Arrivée dans la main : de la table jusqu'au poing, en ralentissant.
+    const k = douce(clamp((maintenant - t.t0) / t.duree, 0, 1));
+    courante.pos.lerpVectors(t.depart.pos, cibleZone.pos, k);
+    if (k < 1) courante.pos.y += Math.sin(Math.PI * k) * 0.25;
+    courante.quat.copy(t.depart.quat).slerp(cibleZone.quat, k);
+    courante.echelle = t.depart.echelle + (cibleZone.echelle - t.depart.echelle) * k;
+    // Refus : la carte tremble de gauche à droite et rougit un instant.
+    const face = t.copie.material[4];
+    if (t.refus) {
+      const a = (maintenant - t.refus) / 380;
+      if (a < 1) {
+        courante.pos.add(V(Math.sin(a * Math.PI * 7) * 0.07 * (1 - a), 0, 0).applyQuaternion(courante.quat));
+        face.color.setRGB(1, 0.55 + 0.45 * a, 0.55 + 0.45 * a);
+      } else {
+        t.refus = 0;
+        face.color.setRGB(1, 1, 1);
+      }
+    }
+    appliquerPose(t.copie, courante);
+    if (t.fiche) placerFiche(m);
+    if (m.bulle.sprite.visible) placerBulle(m);
+
+    if (b.f.bas) basculerFiche(m);
+    if (b.f.majeur) construire(m, maintenant);
+    if (m.tenue && !b.index) lacher(m, maintenant);
+  }
+
+  function appliquerVers(dest, src) {
+    dest.pos.copy(src.pos);
+    dest.quat.copy(src.quat);
+    dest.echelle = src.echelle;
+  }
+
+  // Zones où une carte du marché s'aimante : chacun de ses monuments pas encore achevé, et son trésor (vente).
+  function zonesAimant() {
+    const s = Jeu.etat();
+    const ji = jeu.joueur();
+    const j = s && s.joueurs[ji];
+    if (!j) return [];
+    const sens = ji === 0 ? 1 : -1;
+    const qSol = new THREE.Quaternion().setFromAxisAngle(HAUT, ji === 0 ? 0 : Math.PI).multiply(qPlat);
+    const zones = [];
+    j.monuments.forEach((mo, mi) => {
+      const etape = mo.def.etapes[mo.construites];
+      const tuile = T.entite(`mon|${ji}|${mi}`);
+      if (!etape || !tuile) return;
+      const cc = Jeu.calculerCout(ji, etape.cout);
+      const centre = tuile.obj.position.clone().add(V(0, 0, -0.4 * sens));
+      zones.push({
+        id: 'mon' + mi, type: 'monument', mi, centre, possible: cc.possible,
+        texte: cc.possible ? `Bâtir ${mo.def.nom} : ${prix(cc)}` : `${mo.def.nom} : ${impossible(cc)}`,
+        pose: { pos: tuile.obj.position.clone().add(V(0, 0.45, 0.3 * sens)), quat: qSol },
+      });
+    });
+    const tresor = T.tresor(ji);
+    if (tresor) {
+      zones.push({
+        id: 'vente', type: 'vendre', centre: tresor.position.clone(), possible: true,
+        texte: `Vendre : +${Jeu.prixVente(ji)} pièces`,
+        pose: { pos: tresor.position.clone().add(V(0, 1.0, 0)), quat: qSol },
+      });
+    }
+    return zones;
+  }
+
+  const prix = (cc) => (cc.gratuit ? 'gratuit (lien)' : cc.total ? `${cc.total} pièce${cc.total > 1 ? 's' : ''}` : 'gratuit');
+  const impossible = (cc) => (cc.introuvable ? "ressources introuvables chez l'adversaire" : `trop cher (${cc.total} pièces)`);
+
+  function majAimant(m, t, p) {
+    let meilleur = null;
+    let dMin = Infinity;
+    for (const z of zonesAimant()) {
+      const d = Math.hypot(p.x - z.centre.x, p.z - z.centre.z);
+      const seuil = t.aimant && t.aimant.id === z.id ? 1.5 : 1.0;
+      if (d < seuil && p.y < 3 && d < dMin) { dMin = d; meilleur = z; }
+    }
+    if (meilleur && (!t.aimant || t.aimant.id !== meilleur.id)) {
+      vibrer(m, 0.35, 25);
+      montrerBulle(m, meilleur.texte, meilleur.possible ? COUL.vert : COUL.rouge, 0);
+    }
+    if (!meilleur && t.aimant) m.bulle.sprite.visible = false;
+    if (meilleur) t.dernierAimant = meilleur;
+    t.aimant = meilleur;
+    const h = m.halo;
+    h.visible = !!meilleur;
+    if (meilleur) {
+      h.position.set(meilleur.centre.x, 0.06, meilleur.centre.z);
+      h.material.color.set(meilleur.possible ? COUL.vert : COUL.rouge);
+      h.material.opacity = 0.55 + 0.25 * Math.sin(performance.now() / 160);
+    }
+  }
+
+  function construire(m, maintenant) {
+    const t = m.tenue;
+    if (!t.actionnable) {
+      refuser(m, maintenant, !t.info.marche ? 'Lecture seule' : !jeu.peutJouer() ? "Ce n'est pas ton tour" : "Cette carte n'est pas libre");
+      return;
+    }
+    const c = t.info.carte;
+    const cc = Jeu.calculerCout(jeu.joueur(), c.cout, c);
+    if (!cc.possible) {
+      refuser(m, maintenant, `Construire : ${impossible(cc)}`);
+      return;
+    }
+    jouerDepuisMain(m, 'construire');
+  }
+
+  function refuser(m, maintenant, texte) {
+    if (m.tenue) m.tenue.refus = maintenant;
+    vibrer(m, 0.7, 120);
+    montrerBulle(m, texte, COUL.rouge, 1800);
+  }
+
+  function lacher(m, maintenant) {
+    const t = m.tenue;
+    if (t.aimant && t.actionnable && jeu.peutJouer()) {
+      if (t.aimant.possible) {
+        jouerDepuisMain(m, t.aimant.type === 'vendre' ? 'vendre' : 'monument', t.aimant.mi);
+        return;
+      }
+      vibrer(m, 0.7, 120);
+    }
+    retour(m, maintenant);
+  }
+
+  // La carte part de la main vers la cité, le monument ou le trésor : la table l'anime depuis là.
+  function jouerDepuisMain(m, action, mi) {
+    const t = m.tenue;
+    m.tenue = null;
+    fermerFiche(m);
+    m.halo.visible = false;
+    m.bulle.sprite.visible = false;
+    const { r, k } = t.info.marche;
+    T.depuisMain(t.e, t.copie.position);
+    detruireCopie(t.copie);
+    jeu.marquer(null);
+    jeu.jouer(r, k, action, mi);
+    vibrer(m, 0.8, 60);
+  }
+
+  // Relâchée hors d'une zone : la carte retourne à sa place en glissant, puis l'original reprend la sienne.
+  const retours = [];
+  function retour(m, maintenant) {
+    const t = m.tenue;
+    m.tenue = null;
+    fermerFiche(m);
+    m.halo.visible = false;
+    m.bulle.sprite.visible = false;
+    if (t.actionnable) jeu.marquer(null);
+    const depart = pose();
+    depart.pos.copy(t.copie.position);
+    depart.quat.copy(t.copie.quaternion);
+    depart.echelle = t.copie.scale.x;
+    t.copie.material[4].color.setRGB(1, 1, 1);
+    retours.push({ e: t.e, info: t.info, copie: t.copie, depart, t0: maintenant });
+  }
+
+  const cibleRetour = pose();
+  function majRetours(maintenant) {
+    for (let i = retours.length - 1; i >= 0; i--) {
+      const r = retours[i];
+      const k = clamp((maintenant - r.t0) / 260, 0, 1);
+      const q = douce(k);
+      const present = T.entite(r.e.cle) === r.e && !r.e.sortie;
+      if (present) poseOrigine(r.e, r.info, cibleRetour);
+      else {
+        // L'original a quitté la table : la copie rétrécit sur place et disparaît.
+        appliquerVers(cibleRetour, r.depart);
+        cibleRetour.echelle = 0.01;
+      }
+      r.copie.position.lerpVectors(r.depart.pos, cibleRetour.pos, q);
+      r.copie.position.y += Math.sin(Math.PI * k) * 0.3;
+      r.copie.quaternion.copy(r.depart.quat).slerp(cibleRetour.quat, q);
+      r.copie.scale.setScalar(r.depart.echelle + (cibleRetour.echelle - r.depart.echelle) * q);
+      if (k < 1) continue;
+      retours.splice(i, 1);
+      poserSansAnimation(r);
+      if (present && r.info.plat) Sons.jouer('carte');
+    }
+  }
+
+  function poserSansAnimation(r) {
+    if (r.info.plat && T.entite(r.e.cle) === r.e) T.cacher(r.e, false);
+    detruireCopie(r.copie);
+  }
+
+  function abandonner(m) {
+    const t = m.tenue;
+    m.tenue = null;
+    fermerFiche(m);
+    m.halo.visible = false;
+    m.bulle.sprite.visible = false;
+    poserSansAnimation(t);
+  }
+
+  // ---------- Halo d'aimant et bulle de texte ----------
+
+  function creerHalo() {
+    const h = new THREE.Mesh(
+      new THREE.RingGeometry(0.5, 0.62, 40),
+      new THREE.MeshBasicMaterial({ color: COUL.vert, transparent: true, opacity: 0.7, depthWrite: false }),
+    );
+    h.rotation.x = -Math.PI / 2;
+    h.visible = false;
+    h.renderOrder = 4;
+    return h;
+  }
+
+  function creerBulle() {
+    const cv = document.createElement('canvas');
+    cv.width = 1024;
+    cv.height = 128;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, transparent: true }));
+    sprite.scale.set(4, 0.5, 1);
+    sprite.renderOrder = 20;
+    sprite.visible = false;
+    return { sprite, cv, fin: 0 };
+  }
+
+  function montrerBulle(m, texte, couleur, duree) {
+    const { cv, sprite } = m.bulle;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.font = `bold 46px ${POLICE}`;
+    const l = Math.min(cv.width - 8, ctx.measureText(texte).width + 60);
+    ctx.fillStyle = 'rgba(28, 20, 12, .88)';
+    ctx.strokeStyle = couleur;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect((cv.width - l) / 2, 10, l, 108, 28);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff6e0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(texte, cv.width / 2, 66, cv.width - 70);
+    sprite.material.map.needsUpdate = true;
+    if (!sprite.parent) scene.add(sprite);
+    sprite.visible = true;
+    m.bulle.fin = duree ? performance.now() + duree : 0;
+    placerBulle(m);
+  }
+
+  function placerBulle(m) {
+    const b = m.bulle;
+    if (b.fin && performance.now() > b.fin) { b.sprite.visible = false; return; }
+    const t = m.tenue;
+    if (!t) return;
+    b.sprite.position.copy(t.copie.position).addScaledVector(HAUT, 0.9 * t.copie.scale.x);
+  }
+
+  // ---------- Fiche de la carte tenue (A / X) ----------
+
+  function basculerFiche(m) {
+    if (m.tenue.fiche) { fermerFiche(m); return; }
+    m.tenue.fiche = true;
+    if (!m.fiche) {
+      const cv = document.createElement('canvas');
+      cv.width = 1200;
+      cv.height = 750;
+      const tex = new THREE.CanvasTexture(cv);
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.75), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+      mesh.renderOrder = 6;
+      m.fiche = { mesh, cv, tex };
+    }
+    scene.add(m.fiche.mesh);
+    const info = m.tenue.info;
+    const actionnable = m.tenue.actionnable;
+    dessinerFiche(m.fiche, info, actionnable, null);
+    T.imageNette(info).then((cv) => {
+      if (m.tenue && m.tenue.info === info && m.tenue.fiche) dessinerFiche(m.fiche, info, actionnable, cv);
+    });
+    placerFiche(m);
+    vibrer(m, 0.2, 15);
+  }
+
+  function fermerFiche(m) {
+    if (m.tenue) m.tenue.fiche = false;
+    if (m.fiche && m.fiche.mesh.parent) scene.remove(m.fiche.mesh);
+  }
+
+  // À côté de la carte tenue (à droite pour la main droite, à gauche pour la gauche), tournée vers les yeux.
+  function placerFiche(m) {
+    const t = m.tenue;
+    const mesh = m.fiche.mesh;
+    tmpV.copy(posTete).sub(t.copie.position).normalize();
+    const cote = V().crossVectors(HAUT, tmpV).normalize();
+    const sens = m.source && m.source.handedness === 'left' ? -1 : 1;
+    mesh.position.copy(t.copie.position).addScaledVector(cote, sens * (0.45 * t.copie.scale.x + 1.55)).addScaledVector(tmpV, 0.3);
+    mesh.lookAt(posTete);
+  }
+
+  // La fiche : l'image de la carte en grand, son nom, ce qu'elle coûte et ce qu'on peut en faire.
+  function dessinerFiche(f, info, actionnable, image) {
+    const { cv } = f;
+    const ctx = cv.getContext('2d');
+    const W = cv.width;
+    const H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = COUL.parchemin;
+    ctx.strokeStyle = COUL.or;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.roundRect(5, 5, W - 10, H - 10, 34);
+    ctx.fill();
+    ctx.stroke();
+    // Image à gauche, sur toute la hauteur (ou toute la largeur de sa colonne pour une tuile).
+    const colonne = 480;
+    if (image) {
+      const k = Math.min(colonne / image.width, (H - 60) / image.height);
+      const l = image.width * k;
+      const h = image.height * k;
+      ctx.drawImage(image, 30 + (colonne - l) / 2, (H - h) / 2, l, h);
+    }
+    const x = 30 + colonne + 40;
+    const largeur = W - x - 40;
+    const s = Jeu.etat();
+    const ji = jeu.joueur();
+    let nom = '';
+    const lignes = [];
+    if (info.carte) {
+      const c = info.carte;
+      nom = c.name;
+      if (info.marche) {
+        const cc = Jeu.calculerCout(ji, c.cout, c);
+        lignes.push([`Coût : ${cc.possible ? prix(cc) : impossible(cc)}`, cc.possible ? '#2f7a3e' : '#a3322a', true]);
+        if (cc.commerce) lignes.push([`dont ${cc.commerce} d'achat à l'adversaire`, '#6b5a45']);
+        if (actionnable) {
+          lignes.push(['Gâchette majeur : construire', COUL.encre]);
+          lignes.push(['Vers un monument : bâtir une étape', COUL.encre]);
+          lignes.push([`Vers ton trésor : vendre (+${Jeu.prixVente(ji)})`, COUL.encre]);
+        } else {
+          lignes.push([info.accessible ? "Ce n'est pas ton tour" : 'Pas encore libre', '#6b5a45']);
+        }
+      } else lignes.push(['Lecture seule', '#6b5a45']);
+    } else if (info.monument) {
+      const mo = s.joueurs[info.monument.ji].monuments[info.monument.mi];
+      nom = mo.def.nom;
+      const n = mo.def.etapes.length;
+      lignes.push([mo.construites >= n ? 'Achevé' : `Étape ${mo.construites + 1} sur ${n}`, COUL.encre, true]);
+      lignes.push([info.monument.ji === ji ? 'Ton monument' : "Monument de l'adversaire", '#6b5a45']);
+    } else if (info.decouverte) {
+      nom = info.decouverte.nom;
+      lignes.push(['Découverte', '#2f7a3e', true]);
+    }
+    lignes.push(['A / X : fermer la fiche', '#8a7a62']);
+    ctx.fillStyle = COUL.encre;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `bold 54px ${POLICE}`;
+    let y = 60;
+    for (const l of decouper(ctx, nom, largeur)) { ctx.fillText(l, x, y); y += 64; }
+    y += 24;
+    for (const [texte, couleur, gras] of lignes) {
+      ctx.font = `${gras ? 'bold ' : ''}36px ${POLICE}`;
+      ctx.fillStyle = couleur;
+      for (const l of decouper(ctx, texte, largeur)) { ctx.fillText(l, x, y); y += 46; }
+      y += 14;
+    }
+    f.tex.needsUpdate = true;
+  }
+
+  function decouper(ctx, texte, largeur) {
+    const out = [];
+    let l = '';
+    for (const mot of String(texte).split(' ')) {
+      const essai = l ? `${l} ${mot}` : mot;
+      if (ctx.measureText(essai).width > largeur && l) { out.push(l); l = mot; } else l = essai;
+    }
+    if (l) out.push(l);
+    return out;
+  }
+
+  // ---------- Carte d'un livre de la bibliothèque, en grand à côté du livre ----------
+
+  const ApercuBiblio = (() => {
+    let mesh = null;
+    let cle = null;
+    const textures = new Map();
+    return {
+      maj() {
+        const c = lieu === 'biblio' && T.biblio.etat().carte;
+        if (!c) { if (mesh) mesh.visible = false; cle = null; return; }
+        if (!mesh) {
+          mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true }));
+          mesh.renderOrder = 6;
+        }
+        if (!mesh.parent) scene.add(mesh);
+        if (cle !== c.id) {
+          cle = c.id;
+          if (!textures.has(c.id)) {
+            const im = new Image();
+            const t = { tex: new THREE.Texture(im), ratio: 0.71 };
+            t.tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            im.onload = () => { t.tex.needsUpdate = true; t.ratio = im.width / im.height; };
+            im.src = T.biblio.image(c);
+            textures.set(c.id, t);
+          }
+          mesh.material.map = textures.get(c.id).tex;
+          mesh.material.needsUpdate = true;
+        }
+        const ratio = textures.get(cle).ratio;
+        const p = T.biblio.poses();
+        // À droite du livre ouvert, au-delà du bouton du livre suivant, un peu en avant, tournée vers la tête.
+        const droite = V(1, 0, 0).applyQuaternion(p.tete.quat);
+        mesh.position.copy(p.livre.pos).addScaledVector(droite, 7.4);
+        tmpV.copy(posTete).sub(mesh.position).normalize();
+        mesh.position.addScaledVector(tmpV, 0.8);
+        mesh.lookAt(posTete);
+        mesh.scale.set(4.4 * ratio, 4.4, 1);
+        mesh.visible = true;
+      },
+      cacher() { if (mesh) scene.remove(mesh); cle = null; },
+    };
+  })();
+
+  // ---------- Panneaux : la page dans le casque ----------
+  // Chaque panneau copie une partie de la page en image (SVG foreignObject → toile → texture), à chaque changement.
+  // Le laser y vise un point ; le clic est rejoué sur le vrai élément de la page, qui reste la seule référence.
+  // L'écran, devant le joueur, porte les fenêtres (choix, livre des noms, règles, avis, boutons de la bibliothèque) ;
+  // il est transparent là où la page n'a rien d'affiché, et le laser passe alors au travers.
+
+  const Panneaux = (() => {
+    const ECRAN = [
+      '#modale:not([hidden])', '#livre', 'dialog[open]', '#avis:not([hidden])', '#bandeau-reseau:not([hidden])',
+      '#biblio-ui:not([hidden])', '.annonce', '.victoire',
+    ];
+    const INTERACTIFS = 'button, a[href], input, select, textarea, label, summary, [role="button"], [data-mode], [data-action]';
+    // Ce qui ne s'imprime pas : animations et transitions (l'image fige l'instant), fond de la page, curseurs dessinés.
+    const CSS_COPIE = `
+      *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
+      html, body { background: transparent !important; overflow: hidden !important; }
+      [data-coquille]::before, [data-coquille]::after { display: none !important; }
+      .curseur, #apercu-carte, .compte-prod { display: none !important; }`;
+    const visible = (el) => el && el.getClientRects().length > 0;
+    const trouver = (sels) => sels.flatMap((s) => [...document.querySelectorAll(s)]).filter(visible);
+    const rectDe = (sel) => () => {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      return { x: r.left, y: r.top, w: Math.max(1, r.width), h: Math.max(1, r.height) };
+    };
+    const liste = [
+      { id: 'ecran', racines: () => trouver(ECRAN), zone: () => ({ x: 0, y: 0, w: innerWidth, h: innerHeight }), traverse: true },
+      { id: 'entete', racines: () => trouver(['#entete']), zone: rectDe('#entete'), table: true },
+      { id: 'hudLoin', racines: () => trouver(['#hud-loin']), zone: rectDe('#hud-loin'), table: true, inerte: true },
+      { id: 'hudPres', racines: () => trouver(['#hud-pres']), zone: rectDe('#hud-pres'), table: true, inerte: true },
+    ];
+    let observateur = null;
+    let feuille = null;
+
+    for (const p of liste) {
+      p.mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.FrontSide }),
+      );
+      p.mesh.renderOrder = 8;
+      p.mesh.visible = false;
+      Object.assign(p, { sale: true, enCours: false, dernier: 0, sig: '', courantes: [], rendue: null, pret: false, anime: 0 });
+    }
+
+    function feuilleCSS() {
+      if (feuille !== null) return feuille;
+      feuille = [...document.styleSheets].map((sh) => {
+        try { return [...sh.cssRules].map((r) => r.cssText).join('\n'); } catch { return ''; }
+      }).join('\n');
+      return feuille;
+    }
+
+    const fixer = (c, r) => {
+      const st = {
+        position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+        margin: '0', transform: 'none', 'box-sizing': 'border-box',
+      };
+      for (const [k, v] of Object.entries(st)) c.style.setProperty(k, v, 'important');
+    };
+
+    // Ancêtre d'un élément copié : sans contenu ni apparence propre, mais avec ses classes et attributs
+    // (les règles de la feuille de style s'appliquent comme sur la page).
+    function coquille(a) {
+      const c = a.cloneNode(false);
+      c.setAttribute('data-coquille', '');
+      if (getComputedStyle(a).position !== 'fixed') {
+        fixer(c, a.getBoundingClientRect());
+        for (const [k, v] of [['background', 'transparent'], ['border-color', 'transparent'], ['box-shadow', 'none']]) c.style.setProperty(k, v, 'important');
+      }
+      return c;
+    }
+
+    // Copie complète, avec ce que cloneNode ne reprend pas : valeur des champs, image des toiles, animations.
+    // Pendant la session, la page n'est plus dessinée et ses animations peuvent rester figées à leur début :
+    // la copie montre donc toujours leur état final (celui de la feuille de style pour une animation CSS,
+    // la dernière image clé pour une animation lancée par le script qui reste sur sa fin).
+    function copie(el) {
+      const c = el.cloneNode(true);
+      const src = [el, ...el.querySelectorAll('*')];
+      const dst = [c, ...c.querySelectorAll('*')];
+      src.forEach((s, i) => {
+        const d = dst[i];
+        if (s.tagName === 'INPUT') d.setAttribute('value', s.value + (s === document.activeElement && enSession ? '|' : ''));
+        else if (s.tagName === 'TEXTAREA') d.textContent = s.value;
+        for (const a of s.getAnimations ? s.getAnimations() : []) {
+          if (a.animationName !== undefined || a.transitionProperty !== undefined || !a.effect) continue;
+          const remplissage = a.effect.getComputedTiming().fill;
+          if (remplissage !== 'forwards' && remplissage !== 'both') continue;
+          const images = a.effect.getKeyframes();
+          const finale = images[images.length - 1] || {};
+          for (const [k, v] of Object.entries(finale)) {
+            if (!['offset', 'computedOffset', 'easing', 'composite'].includes(k)) d.style[k] = v;
+          }
+        }
+        if (s.tagName === 'CANVAS') {
+          try {
+            const im = document.createElement('img');
+            im.src = s.toDataURL();
+            im.className = s.className;
+            im.setAttribute('style', s.getAttribute('style') || '');
+            d.replaceWith(im);
+          } catch { /* toile illisible : laissée vide */ }
+        }
+      });
+      if (getComputedStyle(el).position !== 'fixed' || modal(el)) fixer(c, el.getBoundingClientRect());
+      return c;
+    }
+
+    // Fenêtre ouverte par showModal (règles) : sa copie n'est plus « modale », on la fige à sa place.
+    function modal(el) {
+      try { return el.matches('dialog:modal'); } catch { return el.tagName === 'DIALOG'; }
+    }
+
+    async function rasteriser(racines, zone, echelle, cv) {
+      const coqHtml = document.documentElement.cloneNode(false);
+      const style = document.createElement('style');
+      style.textContent = feuilleCSS() + CSS_COPIE;
+      coqHtml.append(style);
+      const coqBody = document.body.cloneNode(false);
+      coqHtml.append(coqBody);
+      const coquilles = new Map([[document.documentElement, coqHtml], [document.body, coqBody]]);
+      for (const el of racines) {
+        const chaine = [];
+        let a = el.parentElement;
+        while (a && !coquilles.has(a)) { chaine.unshift(a); a = a.parentElement; }
+        if (!a) continue;
+        let parent = coquilles.get(a);
+        for (const x of chaine) {
+          const c = coquille(x);
+          parent.append(c);
+          coquilles.set(x, c);
+          parent = c;
+        }
+        parent.append(copie(el));
+      }
+      const xhtml = new XMLSerializer().serializeToString(coqHtml);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${innerWidth}" height="${innerHeight}">`
+        + `<foreignObject x="0" y="0" width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      await img.decode();
+      const l = Math.max(1, Math.round(zone.w * echelle));
+      const h = Math.max(1, Math.round(zone.h * echelle));
+      if (!cv || cv.width !== l || cv.height !== h) {
+        cv = document.createElement('canvas');
+        cv.width = l;
+        cv.height = h;
+      }
+      const ctx = cv.getContext('2d');
+      ctx.clearRect(0, 0, l, h);
+      ctx.drawImage(img, zone.x, zone.y, zone.w, zone.h, 0, 0, l, h);
+      return cv;
+    }
+
+    async function rendre(p, racines) {
+      p.enCours = true;
+      p.sale = false;
+      p.dernier = performance.now();
+      const zone = p.zone();
+      try {
+        const avant = p.cv;
+        // Une fois et demie la finesse de la page, sans dépasser 2400 points de large (mémoire du casque).
+        const cv = await rasteriser(racines, zone, Math.min(1.5, 2400 / zone.w), avant);
+        p.cv = cv;
+        if (!p.tex || cv !== avant) {
+          if (p.tex) p.tex.dispose();
+          p.tex = new THREE.CanvasTexture(cv);
+          p.tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          p.mesh.material.map = p.tex;
+          p.mesh.material.needsUpdate = true;
+        } else p.tex.needsUpdate = true;
+        p.rendue = zone;
+        p.pret = true;
+        placer1(p);
+      } catch (err) {
+        console.warn('Panneau VR', p.id, err);
+      }
+      p.enCours = false;
+    }
+
+    // Les panneaux de table : en-tête et adversaire en haut, au-delà de la table ; ses propres infos au bord, en bas.
+    function placer1(p) {
+      if (!p.rendue) return;
+      const rep = repere();
+      const avantV = V(0, 0, -1).applyQuaternion(rep.quat);
+      const z = p.rendue;
+      if (p.id === 'ecran' && lieu === 'biblio') return placerEcranBiblio(p);
+      // Largeur dans la salle de toute la largeur de la page (10 unités = 1 m).
+      const largeurs = { ecran: 11, entete: 9.6, hudLoin: 9.6, hudPres: 5.5 };
+      const upp = largeurs[p.id] / innerWidth;
+      p.mesh.scale.set(z.w * upp, z.h * upp, 1);
+      const centre = rep.pos.clone();
+      if (p.id === 'ecran') {
+        // Le centre de la page tombe au centre de l'écran, à 80 cm devant les yeux, un peu plus bas qu'eux.
+        const dx = z.x + z.w / 2 - innerWidth / 2;
+        const dy = z.y + z.h / 2 - innerHeight / 2;
+        centre.addScaledVector(avantV, 8).add(V(dx * upp, -0.6 - dy * upp, 0).applyQuaternion(rep.quat));
+      } else if (p.id === 'entete') {
+        centre.addScaledVector(avantV, 11).addScaledVector(HAUT, 3.6);
+      } else if (p.id === 'hudLoin') {
+        const ent = liste[1];
+        const hEnt = ent.rendue ? ent.rendue.h * (largeurs.entete / innerWidth) : 0.5;
+        centre.addScaledVector(avantV, 11).addScaledVector(HAUT, 3.6 - hEnt / 2 - (z.h * upp) / 2 - 0.12);
+      } else {
+        // Au bord de la table, devant soi : assez près pour ne rien cacher de sa cité.
+        centre.addScaledVector(avantV, 1.9).addScaledVector(HAUT, -3.6);
+      }
+      p.mesh.position.copy(centre);
+      p.mesh.lookAt(rep.pos);
+    }
+
+    // Dans la bibliothèque, l'écran recouvre exactement ce que voit la caméra de la page devant la cheminée :
+    // les boutons (livres voisins, pages, retour) retrouvent leur place autour du livre ouvert.
+    function placerEcranBiblio(p) {
+      const po = T.biblio.poses();
+      const r = document.getElementById('scene').getBoundingClientRect();
+      const D = po.tete.pos.distanceTo(po.livre.pos) * 0.8;
+      const upp = (2 * D * Math.tan(THREE.MathUtils.degToRad(po.fov / 2))) / Math.max(1, r.height);
+      const z = p.rendue;
+      const dx = z.x + z.w / 2 - (r.left + r.width / 2);
+      const dy = z.y + z.h / 2 - (r.top + r.height / 2);
+      p.mesh.position.set(dx * upp, -dy * upp, -D).applyQuaternion(po.tete.quat).add(po.tete.pos);
+      p.mesh.quaternion.copy(po.tete.quat);
+      p.mesh.scale.set(z.w * upp, z.h * upp, 1);
+    }
+
+    function surMutation(liste2) {
+      for (const p of liste) {
+        if (p.sale || !p.courantes.length) continue;
+        if (liste2.some((r) => p.courantes.some((el) => el.contains(r.target)))) p.sale = true;
+      }
+    }
+
+    return {
+      ouvrir() {
+        feuille = null;
+        for (const p of liste) { scene.add(p.mesh); p.sale = true; p.sig = ''; }
+        observateur = new MutationObserver(surMutation);
+        observateur.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+        document.addEventListener('input', marquerTout, true);
+      },
+      fermer() {
+        for (const p of liste) { scene.remove(p.mesh); p.mesh.visible = false; }
+        if (observateur) observateur.disconnect();
+        observateur = null;
+        document.removeEventListener('input', marquerTout, true);
+      },
+      placer() { liste.forEach(placer1); },
+      maj(maintenant) {
+        for (const p of liste) {
+          const racines = p.table && lieu !== 'table' ? [] : p.racines();
+          const sig = racines.map((el) => el.id || el.tagName).join(',');
+          if (sig !== p.sig) { p.sig = sig; p.sale = true; }
+          p.courantes = racines;
+          p.mesh.visible = racines.length > 0 && p.pret;
+          if (!racines.length) continue;
+          // Une animation lancée ou retirée (livre qui s'ouvre, annonce qui s'efface) change l'image sans toucher à la page.
+          if (maintenant - p.anime > 150) {
+            p.anime = maintenant;
+            const n = racines.reduce((s, el) => s + el.getAnimations({ subtree: true }).length, 0);
+            if (n !== p.nAnim) { p.nAnim = n; p.sale = true; }
+          }
+          if (p.sale && !p.enCours && maintenant - p.dernier > 100) rendre(p, racines);
+        }
+      },
+      // Panneau sous le rayon : { p, distance, page: { x, y }, el } ; null si le rayon passe à travers.
+      toucher(r) {
+        let meilleur = null;
+        for (const p of liste) {
+          // Les bandeaux d'informations ne se cliquent pas : le laser passe au travers vers la table.
+          if (!p.mesh.visible || !p.rendue || p.inerte) continue;
+          const h = r.intersectObject(p.mesh, false)[0];
+          if (!h || (meilleur && h.distance >= meilleur.distance)) continue;
+          const z = p.rendue;
+          const x = z.x + h.uv.x * z.w;
+          const y = z.y + (1 - h.uv.y) * z.h;
+          const el = document.elementFromPoint(x, y);
+          const dedans = el && p.courantes.some((c) => c.contains(el));
+          if (p.traverse && !dedans) continue;
+          meilleur = { p, distance: h.distance, page: { x, y }, el: dedans ? el : null };
+        }
+        const hc = Clavier.toucher(r);
+        if (hc && (!meilleur || hc.distance < meilleur.distance)) meilleur = hc;
+        return meilleur;
+      },
+      // Rectangle (dans le repère du panneau) de l'élément cliquable visé, pour le surligner.
+      rectInteractif(hit) {
+        const cible = hit.el && hit.el.closest(INTERACTIFS);
+        if (!cible || cible.disabled || !hit.p.courantes.some((c) => c.contains(cible))) return null;
+        const r = cible.getBoundingClientRect();
+        const z = hit.p.rendue;
+        return {
+          mesh: hit.p.mesh,
+          cle: cible,
+          u: (r.left + r.width / 2 - z.x) / z.w - 0.5,
+          v: 0.5 - (r.top + r.height / 2 - z.y) / z.h,
+          l: r.width / z.w,
+          h: r.height / z.h,
+        };
+      },
+      // Le clic du laser rejoué sur la page : appui, relâché, clic (et le champ visé prend la main pour le clavier).
+      cliquer(hit) {
+        if (hit.clavier) { Clavier.appuyer(hit.touche); return; }
+        const el = hit.el;
+        if (!el) return;
+        const { x, y } = hit.page;
+        const opts = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, buttons: 1, view: window };
+        el.dispatchEvent(new PointerEvent('pointerdown', { ...opts, pointerType: 'mouse', isPrimary: true }));
+        el.dispatchEvent(new MouseEvent('mousedown', opts));
+        const champ = el.closest('input, textarea, select');
+        if (champ && !champ.disabled) champ.focus();
+        el.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0, pointerType: 'mouse', isPrimary: true }));
+        el.dispatchEvent(new MouseEvent('mouseup', { ...opts, buttons: 0 }));
+        if (typeof el.click === 'function') el.click();
+        else el.dispatchEvent(new MouseEvent('click', { ...opts, buttons: 0 }));
+      },
+      // Point de la page → point de l'écran dans la salle (curseur de l'adversaire), ou null.
+      versMonde(x, y) {
+        const p = liste[0];
+        if (!p.mesh.visible || !p.rendue) return null;
+        const z = p.rendue;
+        return p.mesh.localToWorld(V((x - z.x) / z.w - 0.5, 0.5 - (y - z.y) / z.h, 0.01));
+      },
+    };
+
+    function marquerTout() { for (const p of liste) p.sale = true; }
+  })();
+
+  // ---------- Clavier virtuel ----------
+  // Apparaît sous l'écran dès qu'un champ de texte de la page a la main (nom du joueur, code de partie).
+
+  const Clavier = (() => {
+    const RANGEES = [
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', { t: '⌫', l: 1.6 }],
+      ['a', 'z', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', 'é'],
+      ['q', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'm', 'è'],
+      [{ t: '⇧', l: 1.6 }, 'w', 'x', 'c', 'v', 'b', 'n', 'ç', '-', { t: 'Entrée', l: 2.2 }],
+      [{ t: ' ', l: 7, nom: 'Espace' }],
+    ];
+    const W = 1400;
+    const H = 600;
+    const MARGE = 24;
+    const ECART = 10;
+    let mesh = null;
+    let cv = null;
+    let tex = null;
+    let maj = false;
+    let touches = [];
+
+    function disposer() {
+      const unite = (W - 2 * MARGE) / 11.8;
+      const hauteurT = (H - 2 * MARGE) / RANGEES.length;
+      touches = [];
+      RANGEES.forEach((rangee, ri) => {
+        const defs = rangee.map((d) => (typeof d === 'string' ? { t: d, l: 1 } : d));
+        const total = defs.reduce((s, d) => s + d.l, 0) * unite;
+        let x = (W - total) / 2;
+        for (const d of defs) {
+          touches.push({ ...d, x: x + ECART / 2, y: MARGE + ri * hauteurT + ECART / 2, w: d.l * unite - ECART, h: hauteurT - ECART });
+          x += d.l * unite;
+        }
+      });
+    }
+
+    function dessiner() {
+      const ctx = cv.getContext('2d');
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = COUL.bois;
+      ctx.strokeStyle = COUL.or;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(3, 3, W - 6, H - 6, 30);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const k of touches) {
+        const speciale = k.t.length > 1 || k.t === '⌫' || k.t === '⇧';
+        ctx.fillStyle = k.t === '⇧' && maj ? '#e9c25a' : speciale ? '#d9c79c' : COUL.parchemin;
+        ctx.strokeStyle = '#b88a2a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(k.x, k.y, k.w, k.h, 14);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = COUL.encre;
+        ctx.font = `bold ${k.t.length > 1 || k.nom ? 34 : 46}px ${POLICE}`;
+        const texte = k.nom || (maj && k.t.length === 1 ? k.t.toUpperCase() : k.t);
+        ctx.fillText(texte, k.x + k.w / 2, k.y + k.h / 2 + 2);
+      }
+      tex.needsUpdate = true;
+    }
+
+    function creer() {
+      cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      tex = new THREE.CanvasTexture(cv);
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      mesh = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.6 * H / W), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+      mesh.renderOrder = 9;
+      disposer();
+      dessiner();
+    }
+
+    const champActif = () => {
+      const a = document.activeElement;
+      return a && a.matches('input:not([type]), input[type="text"], input[type="search"], textarea') && !a.disabled
+        && a.getClientRects().length > 0 ? a : null;
+    };
+
+    function taper(t) {
+      const champ = champActif();
+      if (!champ) return;
+      if (t === 'Entrée') {
+        const ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true });
+        champ.dispatchEvent(ev);
+        if (!ev.defaultPrevented && champ.form) champ.form.requestSubmit();
+        return;
+      }
+      let v = champ.value;
+      if (t === '⌫') v = v.slice(0, -1);
+      else {
+        if (champ.maxLength > 0 && v.length >= champ.maxLength) return;
+        v += maj ? t.toUpperCase() : t;
+      }
+      champ.value = v;
+      champ.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    return {
+      maj() {
+        const champ = enSession && champActif();
+        if (!champ) { if (mesh && mesh.parent) scene.remove(mesh); return; }
+        if (!mesh) creer();
+        if (!mesh.parent) scene.add(mesh);
+        // Sous l'écran, plus près, incliné vers les yeux.
+        const rep = repere();
+        mesh.position.copy(rep.pos).addScaledVector(V(0, 0, -1).applyQuaternion(rep.quat), 5).addScaledVector(HAUT, -2.7);
+        mesh.lookAt(rep.pos);
+      },
+      toucher(r) {
+        if (!mesh || !mesh.parent) return null;
+        const h = r.intersectObject(mesh, false)[0];
+        if (!h) return null;
+        const x = h.uv.x * W;
+        const y = (1 - h.uv.y) * H;
+        const touche = touches.find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
+        return { clavier: true, touche: touche || null, distance: h.distance };
+      },
+      rect(k) {
+        if (!k) return null;
+        return { mesh, cle: k, u: (k.x + k.w / 2) / W - 0.5, v: 0.5 - (k.y + k.h / 2) / H, l: k.w / W, h: k.h / H };
+      },
+      appuyer(k) {
+        if (!k) return;
+        if (k.t === '⇧') { maj = !maj; dessiner(); return; }
+        taper(k.t);
+        Sons.jouer('carte', 0, { volume: 0.6, vitesse: 1.4 });
+        // Majuscule le temps d'une lettre, comme sur un téléphone.
+        if (maj && k.t.length === 1) { maj = false; dessiner(); }
+      },
+    };
+  })();
+
+  // ---------- Curseur de l'adversaire, et le nôtre envoyé à l'adversaire ----------
+
+  const Adversaire = (() => {
+    let point = null;
+    const pos = V();
+    let vu = false;
+    return {
+      maj(dt) {
+        const a = Reseau.enLigne() ? Curseurs.adversaire() : null;
+        const p = a && a.position;
+        let cible = null;
+        if (p && p.table && lieu === 'table') cible = V(p.table.x, 0.08, p.table.z);
+        else if (p && p.page) cible = Panneaux.versMonde(p.page.x, p.page.y);
+        if (!cible) { if (point) point.visible = false; vu = false; return; }
+        if (!point) {
+          point = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+          const anneau = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.22, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+          anneau.rotation.x = -Math.PI / 2;
+          point.add(anneau);
+          point.renderOrder = 15;
+          scene.add(point);
+        }
+        point.material.color.set(a.couleur);
+        point.children[0].material.color.set(a.couleur);
+        if (!vu) pos.copy(cible);
+        pos.lerp(cible, 1 - Math.exp(-dt / 60));
+        point.position.copy(pos);
+        point.visible = vu = true;
+      },
+      cacher() { if (point) point.visible = false; vu = false; },
+    };
+  })();
+
+  function envoyerCurseur() {
+    const m = mainActive;
+    let c = null;
+    if (lieu === 'table' && m && m.tenue) {
+      const p = m.tenue.copie.position;
+      c = { table: { x: +p.x.toFixed(2), z: +p.z.toFixed(2), cle: m.tenue.e.cle } };
+    } else if (m && m.visee) c = m.visee;
+    Curseurs.vr(c);
+  }
+
+  // ---------- Profil du casque : une scène bien moins chère à dessiner ----------
+  // Pendant la session (tout est défait à la sortie, la page n'en voit rien) :
+  // - matériaux physiques remplacés par des matériaux simples (Lambert, Phong pour ce qui est à facettes),
+  //   recopiés à chaque image (couleur, opacité, image) pour suivre ce que la table leur fait ;
+  // - cartes et tuiles : seules leurs faces dessus et dessous sont dessinées, pas leurs quatre tranches ;
+  // - plateau, trésors et monuments fusionnés en quelques blocs (refaits quand ils changent) ;
+  // - côté table (table3d.js) : pas d'ombres, deux lumières, salle cachée, icônes plates dans les bandeaux.
+
+  const Allege = (() => {
+    const CALQUE_CACHE = 6;   // calque des pièces remplacées par une fusion : la caméra du casque ne le voit pas
+    const PROPRIETES = ['transparent', 'opacity', 'side', 'alphaTest', 'depthWrite', 'depthTest', 'visible', 'blending',
+      'vertexColors', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'toneMapped', 'colorWrite'];
+    const copies = new Map();      // matériau de la table → matériau simple
+    const maillages = new Map();   // maillage → { materiau, applique, geometrie } (pour tout remettre)
+    const reduites = new Map();    // géométrie de boîte → { avecDos, sansDos }
+    const fusions = new Map();     // racine → { sig, blocs, caches }
+    let image = 0;
+
+    function simple(m) {
+      if (!m || !m.isMeshStandardMaterial) return m;
+      let c = copies.get(m);
+      if (c) return c;
+      c = m.flatShading
+        ? new THREE.MeshPhongMaterial({ flatShading: true, shininess: 8, specular: 0x0c0c0c })
+        : new THREE.MeshLambertMaterial();
+      for (const k of PROPRIETES) c[k] = m[k];
+      c.color.copy(m.color);
+      c.emissive.copy(m.emissive);
+      c.emissiveIntensity = m.emissiveIntensity;
+      c.map = m.map;
+      c.emissiveMap = m.emissiveMap;
+      c.alphaMap = m.alphaMap;
+      copies.set(m, c);
+      return c;
+    }
+
+    // La même boîte sans ses tranches : mêmes sommets, seuls les groupes du dessus (et du dessous) restent.
+    function reduite(geo, dos) {
+      let r = reduites.get(geo);
+      if (!r) reduites.set(geo, r = {});
+      const cle = dos ? 'avecDos' : 'sansDos';
+      if (!r[cle]) {
+        const g = new THREE.BufferGeometry();
+        g.setIndex(geo.index);
+        for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a);
+        g.groups = geo.groups.filter((x) => x.materialIndex === 2 || (dos && x.materialIndex === 3)).map((x) => ({ ...x }));
+        g.computeBoundingSphere();
+        g.computeBoundingBox();
+        r[cle] = g;
+      }
+      return r[cle];
+    }
+
+    function convertir(o) {
+      if (!o.isMesh) return;
+      const e = maillages.get(o);
+      if (e && o.material === e.applique) return;
+      const origine = o.material;
+      const nouveau = Array.isArray(origine) ? origine.map(simple) : simple(origine);
+      const change = Array.isArray(origine) ? nouveau.some((m, i) => m !== origine[i]) : nouveau !== origine;
+      // Carte ou tuile de la table : une boîte à six faces, dont quatre tranches minces qu'on ne voit pas.
+      const boite = Array.isArray(origine) && origine.length === 6 && o.geometry.type === 'BoxGeometry'
+        && o.parent && o.parent.userData.cle;
+      if (!change && !boite) return;
+      maillages.set(o, { materiau: origine, applique: nouveau, geometrie: e ? e.geometrie : boite ? o.geometry : null });
+      o.material = nouveau;
+      if (boite) o.geometry = reduite(o.geometry, origine[3] !== origine[0]);
+    }
+
+    function synchroniser() {
+      for (const [m, c] of copies) {
+        c.color.copy(m.color);
+        c.emissive.copy(m.emissive);
+        c.emissiveIntensity = m.emissiveIntensity;
+        c.opacity = m.opacity;
+        c.transparent = m.transparent;
+        c.visible = m.visible;
+        c.depthWrite = m.depthWrite;
+        if (c.map !== m.map) { c.map = m.map; c.needsUpdate = true; }
+      }
+    }
+
+    // Fusion : toutes les pièces visibles et sans image d'une racine, regroupées par sorte de matériau (la couleur
+    // passe dans les sommets) ; les pièces transparentes, elles, seulement avec celles qui partagent leur matériau
+    // (les parties « fantômes » d'un monument). Les pièces d'origine restent là, sur un calque que le casque ne voit pas.
+    const m4 = new THREE.Matrix4();
+    // Une entrée de statiques() : une racine (fusion rangée sous elle, qui la suit si elle bouge), ou plusieurs
+    // racines fusionnées ensemble sous un même parent (toute la salle d'un bloc, sous la scène).
+    function fusionner(cle, racines, parent, sig, exclure) {
+      parent.updateMatrixWorld(true);
+      racines.forEach((r) => r.updateMatrixWorld(true));
+      const inverse = new THREE.Matrix4().copy(parent.matrixWorld).invert();
+      const lots = new Map();
+      const caches = [];
+      const parcourir = (o) => {
+        if (!o.visible || o.userData.blocVR || (exclure && exclure.has(o))) return;
+        o.children.forEach(parcourir);
+        if (!o.isMesh) return;
+        const mats = [].concat(o.material);
+        // Matériaux sans éclairage (vitraux, lueurs) : seulement avec les pièces du même matériau, voir plus bas.
+        const partageable = (m) => m.transparent || m.map || !m.emissive;
+        if (mats.some((m) => !m || m.vertexColors || m.alphaMap || !m.color || m.isShaderMaterial)) return;
+        if (mats.some((m) => m.map) && !o.geometry.attributes.uv) return;
+        const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        geo.applyMatrix4(m4.multiplyMatrices(inverse, o.matrixWorld));
+        const facettes = mats.some((m) => m.flatShading);
+        if (facettes || !geo.attributes.normal) geo.computeVertexNormals();
+        const n = geo.attributes.position.count;
+        const groupes = geo.groups.length ? geo.groups : [{ start: 0, count: n, materialIndex: 0 }];
+        for (const g of groupes) {
+          const m = Array.isArray(o.material) ? o.material[g.materialIndex] : o.material;
+          if (!m) continue;
+          // Transparent ou avec une image : seulement avec les pièces du même matériau (gardé tel quel).
+          const partage = !!partageable(m);
+          const cle = partage ? `p|${m.uuid}` : `${m.side}|${m.emissive.getHex()}|${m.emissiveIntensity}|${facettes}`;
+          if (!lots.has(cle)) lots.set(cle, { m, facettes, partage, positions: [], normales: [], couleurs: [], uvs: [] });
+          const lot = lots.get(cle);
+          const fin = Math.min(g.start + g.count, n);
+          lot.positions.push(geo.attributes.position.array.subarray(g.start * 3, fin * 3));
+          lot.normales.push(geo.attributes.normal.array.subarray(g.start * 3, fin * 3));
+          if (m.map) lot.uvs.push(geo.attributes.uv.array.subarray(g.start * 2, fin * 2));
+          const couleurs = new Float32Array((fin - g.start) * 3);
+          for (let i = 0; i < couleurs.length; i += 3) { couleurs[i] = m.color.r; couleurs[i + 1] = m.color.g; couleurs[i + 2] = m.color.b; }
+          lot.couleurs.push(couleurs);
+        }
+        caches.push(o);
+      };
+      racines.forEach(parcourir);
+      const f = { sig, blocs: [], caches: [] };
+      fusions.set(cle, f);
+      if (caches.length < 2) return;
+      const concat = (parts) => {
+        const a = new Float32Array(parts.reduce((s, p) => s + p.length, 0));
+        let i = 0;
+        for (const p of parts) { a.set(p, i); i += p.length; }
+        return a;
+      };
+      for (const lot of lots.values()) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(concat(lot.positions), 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(concat(lot.normales), 3));
+        geo.computeBoundingSphere();
+        let mat;
+        if (lot.partage) {
+          // Un seul matériau partagé : on garde le sien (version simple), qui suit ce que la table lui fait.
+          mat = simple(lot.m);
+          if (lot.uvs.length) geo.setAttribute('uv', new THREE.BufferAttribute(concat(lot.uvs), 2));
+        } else {
+          geo.setAttribute('color', new THREE.BufferAttribute(concat(lot.couleurs), 3));
+          mat = lot.facettes
+            ? new THREE.MeshPhongMaterial({ flatShading: true, shininess: 8, specular: 0x0c0c0c, vertexColors: true })
+            : new THREE.MeshLambertMaterial({ vertexColors: true });
+          mat.side = lot.m.side;
+          mat.emissive.copy(lot.m.emissive);
+          mat.emissiveIntensity = lot.m.emissiveIntensity;
+          mat.userData.propre = true;
+        }
+        const bloc = new THREE.Mesh(geo, mat);
+        bloc.userData.blocVR = true;
+        parent.add(bloc);
+        f.blocs.push(bloc);
+      }
+      for (const o of caches) {
+        f.caches.push([o, o.layers.mask]);
+        o.layers.set(CALQUE_CACHE);
+      }
+    }
+
+    function defaire(racine) {
+      const f = fusions.get(racine);
+      fusions.delete(racine);
+      if (!f) return;
+      for (const b of f.blocs) {
+        if (b.parent) b.parent.remove(b);
+        b.geometry.dispose();
+        if (b.material.userData.propre) b.material.dispose();
+      }
+      for (const [o, masque] of f.caches) o.layers.mask = masque;
+    }
+
+    // Pièces qui bougent d'elles-mêmes (flamme qui vacille, sable qui coule) : on relève leur position et leur forme
+    // pendant une seconde avant de fusionner ; celles qui ont changé restent à part.
+    const observations = new Map();   // racine → { n, etats: Map(maillage → empreinte), mobiles: Set }
+    const empreinte = (o) => {
+      const e = o.matrixWorld.elements;
+      return `${e[0] + e[5] + e[10]}|${e[12]}|${e[13]}|${e[14]}|${o.geometry.attributes.position.version}|${o.visible}`;
+    };
+    function observer(cle, racines) {
+      let obs = observations.get(cle);
+      if (!obs) observations.set(cle, obs = { n: 0, etats: new Map(), mobiles: new Set() });
+      racines.forEach((r) => r.traverse((o) => {
+        if (!o.isMesh || o.userData.blocVR) return;
+        const v = empreinte(o);
+        const avant = obs.etats.get(o);
+        if (avant !== undefined && avant !== v) obs.mobiles.add(o);
+        obs.etats.set(o, v);
+      }));
+      return ++obs.n >= 4 ? obs : null;
+    }
+
+    function passe() {
+      {
+        const vues = new Set();
+        for (const s of T.statiques()) {
+          vues.add(s.o);
+          // Pendant l'animation de début de partie, les pièces de la table bougent encore : on attend qu'elles
+          // soient posées (la salle, elle, ne bouge pas).
+          if (T.verrou() && !s.mobiles) continue;
+          const sig = String(s.sig());
+          const f = fusions.get(s.o);
+          if (f && f.sig === sig) continue;
+          const racines = s.racines || [s.o];
+          let exclure = s.exclure;
+          if (s.mobiles) {
+            const obs = observer(s.o, racines);
+            if (!obs) continue;
+            exclure = new Set([...(s.exclure || []), ...obs.mobiles]);
+          }
+          defaire(s.o);
+          fusionner(s.o, racines, s.parent || s.o, sig, exclure);
+        }
+        for (const r of [...fusions.keys()]) if (!vues.has(r)) defaire(r);
+      }
+      const utilises = new Set();
+      scene.traverse((o) => {
+        convertir(o);
+        if (o.isMesh) [].concat(o.material).forEach((m) => utilises.add(m));
+      });
+      // Les matériaux qui ont quitté la table (cartes jouées, partie terminée) sont libérés.
+      for (const [m, c] of copies) {
+        if (!utilises.has(c)) { copies.delete(m); c.dispose(); }
+      }
+      for (const o of [...maillages.keys()]) if (!o.parent) maillages.delete(o);
+    }
+
+    return {
+      entrer() {
+        T.modeVR(true);
+        image = 0;
+        passe();
+      },
+      // Quelques fois par seconde : nouvelles pièces sur la table, fusions à refaire.
+      maj() {
+        if (++image % 20 === 0) passe();
+        synchroniser();
+      },
+      sortir() {
+        for (const r of [...fusions.keys()]) defaire(r);
+        observations.clear();
+        for (const [o, e] of maillages) {
+          if (o.material === e.applique) o.material = e.materiau;
+          if (e.geometrie) o.geometry = e.geometrie;
+        }
+        maillages.clear();
+        copies.forEach((c) => c.dispose());
+        copies.clear();
+        T.modeVR(false);
+      },
+    };
+  })();
+
+  // ---------- Finesse de l'image ----------
+  // Les navigateurs du Pico (le sien comme Wolvic) plafonnent l'image à leur finesse « native » : 1504 points par œil.
+  // Demander plus ne change rien, et baisser ne fait rien gagner (c'est l'envoi des ordres de dessin, côté
+  // processeur, qui limite, pas le nombre de points) : l'image reste à pleine finesse. On garde la mesure du rythme.
+
+  const Qualite = (() => {
+    const q = { debut: 0, somme: 0, n: 0, avant: 0, derniere: null };
+    // Une ancienne version baissait la finesse et retenait ce choix : on l'oublie.
+    try { localStorage.removeItem('vr-finesse'); } catch { /* stockage indisponible */ }
+    return {
+      echelle: () => 1,
+      debut() { Object.assign(q, { debut: performance.now() + 4000, somme: 0, n: 0, avant: 0 }); },
+      // Dernière moyenne mesurée (ms par image), pour le diagnostic.
+      mesure: () => q.derniere,
+      maj(maintenant) {
+        const dt = maintenant - q.avant;
+        q.avant = maintenant;
+        if (maintenant < q.debut || dt <= 0 || dt > 250) return;
+        q.somme += dt;
+        if (++q.n < 120) return;
+        q.derniere = q.somme / q.n;
+        q.somme = q.n = 0;
+      },
+    };
+  })();
+
+  return {
+    casque,
+    brancherJeu(j) { jeu = j; },
+    demarrer,
+    actif: () => !!session,
+    // Mesures de la session, pour le diagnostic à distance (chrome://inspect) : rythme, coût, finesse.
+    diagnostic() {
+      const couche = session && session.renderState.baseLayer;
+      const info = renderer.info.render;
+      return {
+        msParImage: Qualite.mesure(), msScript: +coutScript.toFixed(2), appels: info.calls, triangles: info.triangles,
+        echelle: Qualite.echelle(), tampon: couche && [couche.framebufferWidth, couche.framebufferHeight],
+        rythme: session && session.frameRate,
+      };
+    },
+  };
+})();

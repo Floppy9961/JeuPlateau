@@ -10,6 +10,8 @@
   <header id="entete">
     <h1>Cités rivales</h1>
     <div id="statut"></div>
+    <!-- Hors du groupe de boutons : reste utilisable pendant les menus (body.intro), pour entrer dans le casque avant la partie. -->
+    <button id="btn-vr" hidden title="Jouer avec un casque de réalité virtuelle">Casque VR</button>
     <div class="entete-boutons">
       <button id="btn-debug" hidden>Debug</button>
       <button id="btn-journal">Journal</button>
@@ -99,6 +101,7 @@
 
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="vr.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
   <script src="sons.js"></script>
   <script src="data.js"></script>
