@@ -1,7 +1,10 @@
 // Curseurs dessinés à la place de celui du système : une flèche, ou une loupe quand on survole une carte qui a un aperçu.
 // Chacun a la couleur choisie par son joueur. En ligne, on voit aussi le curseur de l'adversaire :
-// sur la table, sa position voyage en coordonnées du plateau (chacun est assis de son côté, l'écran ne se transpose pas),
-// dans le livre des noms, en fraction du livre. Quand il survole une carte, on voit sa loupe (la fiche reste chez lui).
+// sur la table, sa position voyage en coordonnées du plateau (chacun est assis de son côté, l'écran ne se transpose pas) ;
+// sur une interface que les deux voient dans le même sens (livre des noms, fenêtre de choix, en-tête, journal),
+// en fraction de cet élément ; sur le bandeau d'un joueur, en fraction du bandeau de ce joueur (en bas chez lui,
+// en haut chez l'autre). Quand il survole une carte, on voit sa loupe (la fiche reste chez lui).
+// Dans la bibliothèque, chacun est seul : son curseur disparaît de l'écran de l'autre le temps qu'il y reste.
 const Curseurs = (() => {
   const NEUTRE = '#e9dcc0';
   const ENVOI = 60;   // ms entre deux positions envoyées à l'adversaire
@@ -44,7 +47,7 @@ const Curseurs = (() => {
   const moi = { el: null, x: -100, y: -100, couleur: NEUTRE, forme: 'fleche', dedans: false };
   const adv = {
     el: null, couleur: NEUTRE, nom: '', forme: 'fleche',
-    cible: null,        // { zone: 'table', x, z, cle } ou { zone: 'livre', u, v }
+    cible: null,        // { zone: 'table', x, z, cle } ou { zone, u, v } sur une interface (voir ancre)
     x: null, y: null,   // position affichée (lissée)
   };
   let dernier = '';
@@ -64,12 +67,45 @@ const Curseurs = (() => {
   // Un dialogue modal du navigateur passe au-dessus de tout : on y rend la main au curseur du système.
   const sousDialogue = () => !!document.querySelector('dialog[open]');
 
-  // Ce que vise le pointeur : le livre des noms s'il est ouvert, sinon la table.
+  const enBiblio = () => { const b = Table3D.biblio.etat(); return b.actif || b.retour; };
+  const livre = () => document.querySelector('#livre .livre-corps');
+  const boite = () => document.querySelector('#modale:not([hidden]) .boite');
+  // Dans une fenêtre de choix, on se repère sur la liste des choix : celui qui attend a une ligne de plus en bas.
+  const repere = (b) => b.querySelector('.choix-liste') || b;
+  // Une fenêtre de choix se reconnaît à son titre : celle que l'un ouvre pour lui seul (action sur une carte)
+  // n'existe pas chez l'autre, qui ne voit alors pas le curseur.
+  const signature = (b) => (b.querySelector('h2') || {}).textContent || '';
+
+  // Élément d'interface auquel se rapporte une position reçue (null s'il n'est pas à l'écran ici).
+  function ancre(c) {
+    if (c.zone === 'livre') return livre();
+    if (c.zone === 'modale') { const b = boite(); return b && signature(b) === c.sig ? repere(b) : null; }
+    if (c.zone === 'entete') return document.getElementById('entete');
+    if (c.zone === 'journal') return document.getElementById('journal');
+    if (c.zone === 'hud') return document.querySelector(`.hud[data-joueur="${c.j}"]`);
+    return null;
+  }
+
+  // Ce que vise le pointeur : le livre des noms ou une fenêtre de choix s'ils sont ouverts, sinon l'interface
+  // sous le pointeur, sinon la table.
   function viser() {
-    const corps = document.querySelector('#livre .livre-corps');
-    if (corps) {
-      const r = corps.getBoundingClientRect();
-      return { zone: 'livre', u: +((moi.x - r.left) / r.width).toFixed(4), v: +((moi.y - r.top) / r.height).toFixed(4) };
+    if (enBiblio()) return null;
+    const dans = (zone, el, extra) => {
+      const r = el.getBoundingClientRect();
+      return { zone, u: +((moi.x - r.left) / r.width).toFixed(4), v: +((moi.y - r.top) / r.height).toFixed(4), ...extra };
+    };
+    const l = livre();
+    if (l) return dans('livre', l);
+    const b = boite();
+    if (b) return dans('modale', repere(b), { sig: signature(b) });
+    // Les bandeaux laissent passer les clics vers la table : on regarde où est le pointeur, pas ce qu'il touche.
+    const zone = ['#entete', '#journal', '#hud-loin', '#hud-pres'].map((q) => document.querySelector(q)).find((el) => {
+      const r = el && el.getBoundingClientRect();
+      return r && r.width && r.height && moi.x >= r.left && moi.x <= r.right && moi.y >= r.top && moi.y <= r.bottom;
+    });
+    if (zone) {
+      if (zone.classList.contains('hud')) return dans('hud', zone, { j: +zone.dataset.joueur });
+      return dans(zone.id, zone);
     }
     const t = Table3D.sousPointeur(moi.x, moi.y);
     return t && { zone: 'table', ...t };
@@ -105,16 +141,17 @@ const Curseurs = (() => {
   }
 
   function majAdverse() {
-    const c = Reseau.enLigne() ? adv.cible : null;
+    // Dans la bibliothèque, on est seul aussi : le curseur de l'adversaire n'y a pas de sens.
+    const c = Reseau.enLigne() && !enBiblio() ? adv.cible : null;
     let p = null;
-    if (c && c.zone === 'livre') {
-      const corps = document.querySelector('#livre .livre-corps');
-      if (corps) {
-        const r = corps.getBoundingClientRect();
+    if (c && c.zone === 'table') {
+      p = Table3D.versEcran(c.x, c.z);
+    } else if (c) {
+      const el = ancre(c);
+      if (el) {
+        const r = el.getBoundingClientRect();
         p = { x: r.left + c.u * r.width, y: r.top + c.v * r.height };
       }
-    } else if (c && c.zone === 'table') {
-      p = Table3D.versEcran(c.x, c.z);
     }
     adv.el.classList.toggle('visible', !!p);
     if (!p) { adv.x = null; return; }

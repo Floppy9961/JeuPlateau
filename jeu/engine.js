@@ -77,7 +77,8 @@ const Jeu = (() => {
       decouvertesVisibles: pile.slice(0, 4),
       decouvertesPile: pile.slice(4),
       militaire: { pos: 0, pillages: {} },   // pos > 0 : le pion avance vers la capitale du joueur 2
-      draft: { offre: [], pioche: melanger(MONUMENTS).slice(0, ORDRE_DRAFT.length), pos: 0 },
+      // offre : monuments encore à prendre ; manche : les 4 sortis pour la manche en cours, pris ou non.
+      draft: { offre: [], manche: [], pioche: melanger(MONUMENTS).slice(0, ORDRE_DRAFT.length), pos: 0 },
       decouvertesEnAttente: 0,
       choixEnAttente: [],           // choix déclenchés par un monument : défausse adverse, construction depuis la défausse
       rejouer: false,
@@ -89,6 +90,7 @@ const Jeu = (() => {
     // Le marché de l'Âge I est posé dès le début, face cachée : il se révèle une fois les monuments choisis.
     distribuer(1, true);
     s.draft.offre = s.draft.pioche.splice(0, DRAFT_MANCHE);
+    s.draft.manche = s.draft.offre.slice();
     log('Nouvelle partie : chaque joueur choisit 4 monuments.', 'partie');
     return s;
   }
@@ -106,7 +108,10 @@ const Jeu = (() => {
     }
     // Le dernier monument d'une manche revient d'office au joueur suivant ; puis on en ressort 4.
     if (s.draft.offre.length === 1) return choisirMonument(0);
-    if (!s.draft.offre.length) s.draft.offre = s.draft.pioche.splice(0, DRAFT_MANCHE);
+    if (!s.draft.offre.length) {
+      s.draft.offre = s.draft.pioche.splice(0, DRAFT_MANCHE);
+      s.draft.manche = s.draft.offre.slice();
+    }
     s.courant = ORDRE_DRAFT[s.draft.pos];
     return true;
   }

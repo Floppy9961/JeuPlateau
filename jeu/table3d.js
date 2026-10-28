@@ -24,6 +24,7 @@ const Table3D = (() => {
   const cacheTex = new Map();
   let surClic = null;
   let survol = null;
+  let marque = null;   // carte du marché choisie par un joueur : { cle, mat }, son halo prend la couleur du joueur
   let glisse = null;
   let appui = null;
   let avant = performance.now();
@@ -4174,6 +4175,26 @@ const Table3D = (() => {
     if (opts.chute && !u.interieur && !u.monument) Sons.jouer('carte', (opts.delai || 0) + e.duree * 0.9);
   }
 
+  // Halo doré des cartes libres ; plus large, plein, à la couleur du joueur, sur la carte qu'il a choisie.
+  function majHalo(e) {
+    const u = e.obj.userData;
+    if (!u.halo) return;
+    const marquee = !!marque && e.cle === marque.cle;
+    u.halo.material = marquee ? marque.mat : matHalo;
+    u.halo.scale.setScalar(marquee ? 1.12 : 1);
+    u.halo.visible = marquee || !!e.accessible;
+  }
+
+  // uid de la carte choisie (null : aucune) et couleur du joueur qui l'a choisie.
+  function marquer(uid, couleur) {
+    const avant = marque && entites.get(marque.cle);
+    if (marque) marque.mat.dispose();
+    marque = uid ? { cle: uid, mat: new THREE.MeshBasicMaterial({ color: couleur || 0xf2d27a, transparent: true, opacity: 0.95, depthWrite: false }) } : null;
+    if (avant) majHalo(avant);
+    const e = uid && entites.get(uid);
+    if (e) majHalo(e);
+  }
+
   function retirer(e) {
     scene.remove(e.obj);
     entites.delete(e.cle);
@@ -4182,7 +4203,7 @@ const Table3D = (() => {
   function majApparence(e, accessible, cout, dansMarche) {
     const u = e.obj.userData;
     e.accessible = accessible;
-    u.halo.visible = accessible;
+    majHalo(e);
     u.face.color.setHex(dansMarche && !accessible ? 0x8a8a8a : 0xffffff);
     if (accessible && cout) {
       const texte = cout.gratuit ? '0' : cout.introuvable ? '✕' : String(cout.total);
@@ -5963,7 +5984,8 @@ const Table3D = (() => {
       const int = u.interieur;
       // Un bâtiment survolé monte plus haut qu'une carte, et s'avance vers la caméra.
       // Une carte encore recouverte ne se soulève pas : elle passerait à travers celles qui la couvrent.
-      e.lift += ((survol === e && (int || e.accessible) ? (int ? 0.4 : 0.22) : 0) - e.lift) * (1 - Math.exp(-dt / 70));
+      const marquee = !int && marque && e.cle === marque.cle;
+      e.lift += (((survol === e || marquee) && (int || e.accessible || marquee) ? (int ? 0.4 : 0.22) : 0) - e.lift) * (1 - Math.exp(-dt / 70));
       e.pop = Math.max(0, e.pop - dt / 500);
       e.obj.position.copy(e.actuel.pos);
       e.obj.position.y += e.lift + Math.sin(e.pop * Math.PI) * 0.25;
@@ -6018,7 +6040,7 @@ const Table3D = (() => {
   return {
     init, sync, vente, imageCarte, imageCarteComplete, imageCout, imageEffet,
     introPreparer, asseoir, introPlateau, introBandeaux, introTapis, introDetails,
-    sousPointeur, versEcran,
+    sousPointeur, versEcran, marquer,
     allumerBougies, figerBougies,
     verrouiller: (v) => { verrou = v; },
     // Position du fanion sur la carte, en fraction de la carte (pour l'animation de sortie).

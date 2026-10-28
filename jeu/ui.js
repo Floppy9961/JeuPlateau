@@ -9,6 +9,8 @@
   const AGES = ['', 'I', 'II', 'III'];
 
   let selection = null; // { r, k } : carte du marché choisie
+  let manche = null;      // choix des monuments : la manche affichée (s.draft.manche)
+  let pauseManche = null; // minuteur : la manche terminée reste affichée
   let vue = null; // joueur assis côté caméra
   let enIntro = false; // animation de début de partie : aucune interaction avec le jeu
   let partie = 0; // numéro de la partie en cours : une animation d'une partie abandonnée ne touche pas à la suivante
@@ -264,6 +266,7 @@
   function renderModale(s) {
     if (deconnexion) return modaleDeconnexion();
     if (enIntro) return;
+    if (finDeManche(s)) return;
     const choix = {
       draftMonuments: modaleDraft, decouverte: modaleDecouverte, choixPremier: modalePremier,
       defausseAdverse: modaleChoixCarte, construireDefausse: modaleChoixCarte,
@@ -287,17 +290,63 @@
     return url ? `<img class="vignette-monument" src="${url}" alt="">` : '';
   }
 
+  // Choix des monuments, par manches de 4 : les 4 monuments sortis restent à leur place pendant toute la manche,
+  // ceux déjà pris grisés sous le nom de qui les a. Quand le dernier part d'office, la manche reste un moment
+  // à l'écran, complète, pour que chacun voie qui reçoit quoi ; puis les 4 suivants apparaissent.
+  const PAUSE_MANCHE = 3000;
+  const memeMonument = (a) => (b) => a.nom === b.nom;
+  const proprio = (s, d) => s.joueurs.findIndex((j) => j.monuments.some((m) => memeMonument(d)(m.def)));
+
   function modaleDraft(s) {
+    manche = s.draft.manche;
+    modaleManche(s, manche, false);
+  }
+
+  // La manche affichée vient de se terminer (le dernier monument est parti d'office) : elle reste un moment
+  // à l'écran avant la suite. Rend vrai tant qu'elle occupe la fenêtre.
+  function finDeManche(s) {
+    if (pauseManche) return true;
+    if (!manche) return false;
+    if (s.phase === 'draftMonuments' && s.draft.manche === manche) return false;
+    const finie = manche;
+    manche = null;
+    modaleManche(s, finie, true);
+    pauseManche = setTimeout(() => {
+      pauseManche = null;
+      renderModale(Jeu.etat());
+    }, PAUSE_MANCHE);
+    return true;
+  }
+
+  function modaleManche(s, defs, finie) {
+    const pos = Math.min(s.draft.pos, Jeu.ORDRE_DRAFT.length);
+    let titre, texte;
+    if (finie) {
+      const dernier = s.joueurs[Jeu.ORDRE_DRAFT[pos - 1]];
+      titre = 'Monuments répartis';
+      texte = `<b>${dernier.nom}</b> reçoit ${dernier.monuments[dernier.monuments.length - 1].def.nom}, le dernier monument de la manche.`;
+    } else {
+      titre = `${s.joueurs[s.courant].nom} choisit un monument`;
+      texte = `Manche ${s.draft.pioche.length ? 1 : 2} sur 2 — le dernier monument de la manche revient
+        à ${s.joueurs[Jeu.ORDRE_DRAFT[s.draft.pos + s.draft.offre.length - 1]].nom}.`;
+    }
     const m = ouvrirModale(`
-      <h2>${s.joueurs[s.courant].nom} choisit un monument</h2>
-      <p>Manche ${s.draft.pioche.length ? 1 : 2} sur 2 — le dernier monument de la manche revient
-        à ${s.joueurs[Jeu.ORDRE_DRAFT[s.draft.pos + s.draft.offre.length - 1]].nom}.</p>
-      <div class="choix-liste">${s.draft.offre.map((d, i) => `
-        <button class="tuile" data-i="${i}">
-          ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e) => etapeHTML(e)).join('')}
-        </button>`).join('')}
+      <h2>${titre}</h2>
+      <p>${texte}</p>
+      <div class="choix-liste">${defs.map((d) => {
+        const ji = proprio(s, d);
+        const i = s.draft.offre.findIndex(memeMonument(d));
+        const nom = ji >= 0 ? `<span class="proprio" style="--c: ${couleurJoueur(couleursPartie[ji])?.vive || 'var(--accent)'}">${s.joueurs[ji].nom}</span>` : '';
+        return `
+        <div class="emplacement">${nom}
+          <button class="tuile${ji >= 0 ? ' pris' : ''}" data-i="${i}" ${ji >= 0 || finie ? 'disabled' : ''}>
+            ${vignetteMonument(d)}<b>${d.nom}</b>${d.etapes.map((e) => etapeHTML(e)).join('')}
+          </button>
+        </div>`;
+      }).join('')}
       </div>`);
-    m.querySelectorAll('.tuile').forEach((b) => b.addEventListener('click', () => agir('choisirMonument', +b.dataset.i)));
+    if (finie) return;
+    m.querySelectorAll('.tuile:not(.pris)').forEach((b) => b.addEventListener('click', () => agir('choisirMonument', +b.dataset.i)));
   }
 
   function modaleDecouverte(s) {
@@ -446,13 +495,25 @@
     if (vivant) Modeles.animer(vivant, carte);
     deployerCout(m, carte);
     m.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => executer(b.dataset.action, +b.dataset.mi)));
-    $('[data-annuler]', m).addEventListener('click', () => { selection = null; fermerModale(); });
+    $('[data-annuler]', m).addEventListener('click', () => { selectionner(null); fermerModale(); });
+  }
+
+  // La carte choisie s'entoure de la couleur de celui qui l'a choisie, chez lui comme chez l'adversaire.
+  function selectionner(v) {
+    const s = Jeu.etat();
+    const carte = v && s && s.pyramide[v.r] && s.pyramide[v.r][v.k] && s.pyramide[v.r][v.k].carte;
+    const uid = carte ? carte.uid : null;
+    const change = !selection !== !v || (v && (selection.r !== v.r || selection.k !== v.k));
+    selection = v;
+    const ji = Reseau.enLigne() ? Reseau.moi() : s && s.courant;
+    Table3D.marquer(uid, couleurJoueur(couleursPartie[ji])?.vive);
+    if (change) Reseau.envoyer({ t: 'selection', uid });
   }
 
   function executer(action, mi) {
     const { r, k } = selection;
     fermerModale();
-    selection = null;
+    selectionner(null);
     agir('jouer', r, k, action, mi);
   }
 
@@ -493,6 +554,7 @@
       if (surLivre) surLivre(msg);
     }
     if (msg.t === 'curseur') Curseurs.recevoir(msg);
+    if (msg.t === 'selection') Table3D.marquer(msg.uid, couleurJoueur(couleursPartie[1 - Reseau.moi()])?.vive);
     if (msg.t === 'action' && ACTIONS_RESEAU.includes(msg.nom)) {
       if (enIntro) return recues.push(msg);
       appliquer(msg.nom, msg.args);
@@ -517,7 +579,7 @@
     const s = Jeu.etat();
     deconnexion = s ? s.joueurs[1 - Reseau.moi()].nom : 'Ton adversaire';
     Reseau.quitter();
-    selection = null;
+    selectionner(null);
     renderModale(s);
   }
 
@@ -570,7 +632,7 @@
 
   function debug(action, montant, type) {
     const s = Jeu.etat();
-    selection = null;
+    selectionner(null);
     debugUtilise = true;
     if (action === 'victoire') {
       // « Fin de partie » : décompte des points, le gagnant est celui qui en a le plus.
@@ -608,7 +670,10 @@
   // 5. cartes, piste et pièces qui tombent en cascade ; 6. l'annonce du premier joueur. Le jeu s'ouvre ensuite.
   // config : { noms, couleurs, graine } pour enchaîner directement sur une partie en ligne déjà convenue.
   async function nouvelle(config = null) {
-    selection = null;
+    selectionner(null);
+    manche = null;
+    clearTimeout(pauseManche);
+    pauseManche = null;
     const ici = ++partie;
     finale = null;
     debutPartie = null;
@@ -1066,7 +1131,7 @@
 
   $('#btn-bibliotheque').addEventListener('click', () => {
     if (Biblio.etat().actif) return Biblio.quitter();
-    selection = null;
+    selectionner(null);
     fermerModale();
     Biblio.entrer();
   });
@@ -1115,7 +1180,7 @@
       if (sens) { e.preventDefault(); Biblio.tourner(sens); }
       return;
     }
-    if (e.key === 'Escape' && selection) { selection = null; fermerModale(); }
+    if (e.key === 'Escape' && selection) { selectionner(null); fermerModale(); }
     // A / E (clavier AZERTY) : vue précédente / suivante.
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest('input, textarea, select')) return;
     const sens = { a: -1, e: 1 }[e.key.toLowerCase()];
@@ -1177,7 +1242,7 @@
     Table3D.init($('#scene'), {
       onClic: (r, k) => {
         if (enIntro || Jeu.etat().phase !== 'jeu' || !aMoi(Jeu.etat())) return;
-        selection = { r, k };
+        selectionner({ r, k });
         renderModale(Jeu.etat());
       },
     });
