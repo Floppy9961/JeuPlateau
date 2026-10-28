@@ -645,9 +645,8 @@
             <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
             <button class="tuile" data-mode="rejoindre"><b>Rejoindre une partie</b><span>Saisis le code que ton adversaire t'a envoyé.</span></button>
           </div>`);
-        // La liaison en ligne s'ouvre dès maintenant : le code est réservé avant même le choix du joueur.
-        Reseau.surLenteur(null);
-        Reseau.preparer().catch(() => {});
+        // Le code est tiré et son enregistrement commence dès maintenant, avant même le choix du joueur.
+        Reseau.preparer();
         m.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
           const mode = b.dataset.mode;
           if (mode === 'local') {
@@ -663,7 +662,7 @@
         const m = ouvrirModale(`
           <h2>${creer ? 'Créer une partie en ligne' : 'Rejoindre une partie'}</h2>
           <form class="en-ligne">
-            ${creer ? `<div class="en-ligne-code" role="status"><span class="attente">Création du code…</span></div>` : ''}
+            ${creer ? '<div class="en-ligne-code" role="status"></div>' : ''}
             <label>Ton nom <input name="nom" type="text" maxlength="16" spellcheck="false" autocomplete="off" required></label>
             ${creer ? '' : `<label>Code de la partie <input name="code" class="code" type="text" maxlength="${Reseau.LONGUEUR_CODE}" spellcheck="false" autocomplete="off" required></label>`}
             <p class="en-ligne-etat" role="status"></p>
@@ -679,12 +678,6 @@
         try { form.nom.value = localStorage.getItem('nom-en-ligne') || ''; } catch { /* stockage indisponible */ }
         (form.nom.value ? form.code || form.nom : form.nom).focus();
         $('[data-retour]', m).addEventListener('click', () => { actif = false; attenteDebut = null; Reseau.quitter(); menu(); });
-        // Le service de connexion traîne : on le dit, une nouvelle tentative est déjà partie.
-        Reseau.surLenteur(() => {
-          if (!actif) return;
-          const zone = creer ? $('.en-ligne-code', m) : etat;
-          zone.innerHTML = '<span class="attente">Le service de connexion est lent, nouvelle tentative…</span>';
-        });
 
         const verrouiller = (oui) => {
           form.querySelectorAll('input').forEach((i) => { i.disabled = oui; });
@@ -698,7 +691,8 @@
           verrouiller(false);
         };
 
-        // Hôte : le code s'affiche dès qu'il est réservé ; la partie part quand son nom est validé et que l'adversaire est là.
+        // Hôte : le code s'affiche aussitôt (son enregistrement se termine en arrière-plan) ;
+        // la partie part quand son nom est validé et que l'adversaire est là.
         let nomHote = null;
         let nomInvite = null;
         const lancer = () => {
@@ -710,29 +704,30 @@
           fermerModale();
           fini({ noms, graine });
         };
-        const demanderCode = () => Reseau.creer((nom) => {
+        const afficherCode = () => {
+          const code = Reseau.creer((nom) => {
             nomInvite = nom || '';
             if (nomHote === null) etat.textContent = `${nettoyerNom(String(nomInvite)) || 'Ton adversaire'} est arrivé : valide ton nom !`;
             lancer();
-          }).then((code) => {
-            if (!actif) return;
-            const zone = $('.en-ligne-code', m);
-            zone.innerHTML = `Envoie ce code à ton adversaire :
-              <span class="code-partie">${code}</span>
-              <button type="button" data-copier>Copier le code</button>`;
-            $('[data-copier]', m).addEventListener('click', (ev) => {
-              navigator.clipboard?.writeText(code).then(() => { ev.target.textContent = 'Copié !'; }, () => {});
-            });
-          }, (err) => {
-            if (!actif) return;
-            const zone = $('.en-ligne-code', m);
-            zone.innerHTML = `<span class="erreur">${err.message}</span><button type="button" data-reessayer>Réessayer</button>`;
-            $('[data-reessayer]', zone).addEventListener('click', () => {
-              zone.innerHTML = '<span class="attente">Création du code…</span>';
-              demanderCode();
-            });
           });
-        if (creer) demanderCode();
+          const zone = $('.en-ligne-code', m);
+          zone.innerHTML = `Envoie ce code à ton adversaire :
+            <span class="code-partie">${code}</span>
+            <button type="button" data-copier>Copier le code</button>
+            <small class="code-etat">Connexion au service…</small>`;
+          $('[data-copier]', zone).addEventListener('click', (ev) => {
+            navigator.clipboard?.writeText(code).then(() => { ev.target.textContent = 'Copié !'; }, () => {});
+          });
+          const etatCode = $('.code-etat', zone);
+          Reseau.pret().then(() => {
+            if (actif) { etatCode.textContent = '✓ Prêt à recevoir ton adversaire'; etatCode.classList.add('ok'); }
+          }, (err) => {
+            if (!actif || err.type === 'abandon') return;
+            etatCode.innerHTML = `<span class="erreur">${err.message}</span> <button type="button" data-reessayer>Nouveau code</button>`;
+            $('[data-reessayer]', zone).addEventListener('click', () => { Reseau.quitter(); afficherCode(); });
+          });
+        };
+        if (creer) afficherCode();
 
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
@@ -754,7 +749,9 @@
             fini({ noms: msg.noms, graine: msg.graine });
           };
           try {
-            await Reseau.rejoindre(form.code.value, nom);
+            await Reseau.rejoindre(form.code.value, nom, () => {
+              if (actif) etat.textContent = 'Partie pas encore prête, nouvel essai…';
+            });
             if (actif) etat.textContent = 'Connecté ! La partie commence dès que ton adversaire est prêt…';
           } catch (err) {
             echec(err);
