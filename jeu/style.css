@@ -386,8 +386,9 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
 #journal p { margin: 0 0 5px; color: var(--texte-doux); }
 #journal p:first-of-type { color: var(--texte); }
 #journal b { font-weight: 700; }
-.jn-j0 { color: #6fa8f2; }
-.jn-j1 { color: #f0766a; }
+/* Noms des joueurs à la couleur qu'ils ont choisie (--joueur-0/1, posées par ui.js), éclaircie pour le fond sombre. */
+.jn-j0 { color: color-mix(in srgb, var(--joueur-0, #3f7fd6) 75%, #fff); }
+.jn-j1 { color: color-mix(in srgb, var(--joueur-1, #d6463b) 75%, #fff); }
 .jn-achat { color: #63c977; }
 .jn-vente { color: #e8574c; }
 .jn-construction { color: #c48a57; }
@@ -774,6 +775,18 @@ body.intro #aide-camera { opacity: 0; }
 /* En ligne, la page de l'adversaire : on le voit écrire, sans pouvoir y toucher. */
 .page.distante .page-contenu { opacity: 1; }
 .page.distante .coche { visibility: hidden; }
+
+/* Sceau de cire à la couleur du joueur, apposé sur son nom une fois signé (il prend la place de la coche). */
+.case-nom { position: relative; }
+.case-nom.scellee .coche { visibility: hidden; }
+.sceau {
+  position: absolute; right: -12px; top: 50%;
+  width: 68px; height: 68px;
+  transform: translateY(-50%) rotate(-12deg);
+  filter: drop-shadow(0 3px 3px rgba(40, 20, 5, .45));
+  pointer-events: none;
+}
+.sceau svg { display: block; width: 100%; height: 100%; }
 
 /* Palette des couleurs : une couleur prise par l'autre joueur est grisée. */
 .palette { display: flex; flex-wrap: wrap; gap: 7px; }

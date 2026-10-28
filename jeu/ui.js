@@ -688,6 +688,8 @@
     const { noms, couleurs, graine } = config || await choisirPartie();
     if (ici !== partie) return;
     couleursPartie = couleurs && couleurs.every(couleurJoueur) ? couleurs : ['bleu', 'rouge'];
+    // Les noms des joueurs s'écrivent dans le journal à leur couleur.
+    couleursPartie.forEach((c, i) => document.documentElement.style.setProperty(`--joueur-${i}`, couleurJoueur(c).vive));
     const s = Jeu.nouvellePartie(noms, graine);
     s.evenements.length = 0;
     // En ligne, chacun est assis de son côté de la table dès l'animation de début.
@@ -724,6 +726,26 @@
   let surLivre = null;     // livre ouvert en ligne : reçoit l'état de la page de l'adversaire
   let livreAdverse = null; // dernier état reçu de sa page (il peut écrire avant que notre livre soit ouvert)
   let livreQuitte = null;  // livre ouvert en ligne : l'adversaire est parti
+
+  // Galette de cire au bord irrégulier, anneau en creux et initiale du joueur en relief. Couleur : --cire.
+  const BORD_SCEAU = Array.from({ length: 20 }, (_, k) => {
+    const a = (k / 20) * 2 * Math.PI;
+    const r = 28 + [2.2, -1.4, 0.8, -2.2, 2.6, -0.8, 0.4, -2.4, 1.6, -0.4][k % 10];
+    return `${(32 + r * Math.cos(a)).toFixed(1)} ${(32 + r * Math.sin(a)).toFixed(1)}`;
+  });
+  const sceauSVG = (i, lettre) => `
+    <svg viewBox="0 0 64 64">
+      <defs><radialGradient id="cire-${i}" cx="38%" cy="32%" r="75%">
+        <stop offset="0" style="stop-color: color-mix(in srgb, var(--cire) 65%, #fff)"/>
+        <stop offset=".55" style="stop-color: var(--cire)"/>
+        <stop offset="1" style="stop-color: color-mix(in srgb, var(--cire) 55%, #000)"/>
+      </radialGradient></defs>
+      <path d="M${BORD_SCEAU.join(' L')}Z" fill="url(#cire-${i})" stroke="url(#cire-${i})" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="32" cy="32" r="19.5" fill="none" stroke="rgba(0,0,0,.3)" stroke-width="2.4"/>
+      <circle cx="32.6" cy="32.8" r="19.5" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="1"/>
+      <text x="32.8" y="41.2" text-anchor="middle" font-family="Georgia, serif" font-size="25" font-weight="700" fill="rgba(255,255,255,.25)">${lettre}</text>
+      <text x="32" y="40.4" text-anchor="middle" font-family="Georgia, serif" font-size="25" font-weight="700" fill="rgba(0,0,0,.38)">${lettre}</text>
+    </svg>`;
 
   const nettoyerNom = (v) => v.replace(/[<>&"]/g, '').trim().slice(0, 16);
 
@@ -916,9 +938,34 @@
           : (distante ? 'Prêt !' : '');
         pages[i].classList.toggle('consigne-visible', !!consigne.textContent);
       });
+      [0, 1].forEach(sceller);
       const ici = enLigne ? moi : actif >= 0 ? actif : couleurs[1] ? 1 : 0;
       Curseurs.couleur(couleurJoueur(couleurs[ici])?.vive);
       if (enLigne) Curseurs.adverse({ couleur: couleurJoueur(couleurs[1 - moi])?.vive, nom: nettoyerNom(champs[1 - moi].value) });
+    };
+
+    // Sceau de cire : apposé dès que la page est signée et que sa couleur est choisie, avec le bruit d'un objet posé.
+    // Il suit ensuite la couleur si elle change, et s'en va si elle est retirée.
+    const sceaux = [null, null];
+    const sceller = (i) => {
+      const c = signe[i] && couleurJoueur(couleurs[i]);
+      if (!c) {
+        if (sceaux[i]) { sceaux[i].remove(); sceaux[i] = null; }
+        pages[i].querySelector('.case-nom').classList.remove('scellee');
+        return;
+      }
+      if (sceaux[i]) return sceaux[i].style.setProperty('--cire', c.vive);
+      const s = elem(`<div class="sceau" style="--cire: ${c.vive}">${sceauSVG(i, (noms[i] || '?')[0].toUpperCase())}</div>`);
+      sceaux[i] = s;
+      const caseNom = pages[i].querySelector('.case-nom');
+      caseNom.append(s);
+      caseNom.classList.add('scellee');
+      s.animate([
+        { transform: 'translateY(-50%) scale(2.3) rotate(-30deg)', opacity: 0 },
+        { transform: 'translateY(-50%) scale(.9) rotate(-12deg)', opacity: 1, offset: 0.7 },
+        { transform: 'translateY(-50%) scale(1) rotate(-12deg)', opacity: 1 },
+      ], { duration: 420, easing: 'cubic-bezier(.5, 0, .75, .4)' });
+      Sons.jouer('poser', 290, { volume: 1.1 });
     };
 
     const envoyerEtat = () => {

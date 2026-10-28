@@ -52,7 +52,7 @@ const Jeu = (() => {
   // Journal : chaque ligne est du HTML ; genre : '' (action d'un joueur) ou un événement à faire ressortir
   // ('partie', 'age', 'rejoue', 'pillage', 'fin').
   const log = (msg, genre = '') => s.journal.unshift({ msg, genre });
-  const J = (ji) => `<b class="jn-j${ji}">${nom(ji)}</b>`;                         // nom du joueur, bleu ou rouge
+  const J = (ji) => `<b class="jn-j${ji}">${nom(ji)}</b>`;                         // nom du joueur, à sa couleur
   const A = (mot, sorte) => `<span class="jn-${sorte}">${mot}</span>`;              // achète / vend / construit
   const C = (c) => `<b class="jn-c jn-c-${c.categorie}">${c.name}</b>`;            // carte, à sa couleur
   const M = (n) => `<b class="jn-m">${n}</b>`;                                      // monument ou découverte
