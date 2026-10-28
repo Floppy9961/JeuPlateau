@@ -15,7 +15,7 @@ Ce que l'application apporte :
 À chaque modification de `jeu/` ou `app/` poussée sur GitHub, l'onglet **Actions** du dépôt construit
 l'application (« Application PC »). Ouvrir la dernière construction réussie, puis en bas de la page :
 
-- `Cites-rivales-Windows` : un installateur (`…-win-x64.exe`, setup) et une version portable (un seul `.exe`, sans installation) ;
+- `Cites-rivales-Windows` : `Cites-rivales-installation.exe` (installe le jeu avec un raccourci) et `Cites-rivales-portable.exe` (se lance directement, sans installation) ;
 - `Cites-rivales-Mac` : un `.dmg` (non signé : clic droit → Ouvrir la première fois) ;
 - `Cites-rivales-Linux` : un `.AppImage`.
 

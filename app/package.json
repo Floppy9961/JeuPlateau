@@ -25,11 +25,38 @@
     "publish": null,
     "productName": "Cités rivales",
     "artifactName": "Cites-rivales-${version}-${os}-${arch}.${ext}",
-    "files": ["main.js", "node_modules/three/build/three.min.js", "node_modules/peerjs/dist/peerjs.min.js"],
-    "extraResources": [{ "from": "../jeu", "to": "jeu" }],
-    "win": { "target": ["nsis", "portable"] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
-    "mac": { "target": "dmg", "category": "public.app-category.board-games" },
-    "linux": { "target": "AppImage", "category": "Game" }
+    "files": [
+      "main.js",
+      "node_modules/three/build/three.min.js",
+      "node_modules/peerjs/dist/peerjs.min.js"
+    ],
+    "extraResources": [
+      {
+        "from": "../jeu",
+        "to": "jeu"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Cites-rivales-installation.${ext}"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.board-games"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Game"
+    },
+    "portable": {
+      "artifactName": "Cites-rivales-portable.${ext}"
+    }
   }
 }
