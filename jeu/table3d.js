@@ -1,6 +1,7 @@
 // Table de jeu en 3D (Three.js) : plateau en bois, cartes en volume posées dessus.
 // Clic droit maintenu + souris : la caméra tourne autour du plateau ; au relâchement elle revient en douceur.
-// Au doigt (téléphone, tablette) : toucher choisit, un doigt qui glisse tourne la caméra, deux doigts zooment et déplacent la vue.
+// Au doigt (téléphone, tablette) : toucher choisit, un doigt qui glisse survole comme la souris,
+// deux doigts tournent la caméra et zooment.
 // Sur téléphone (window.MOBILE), ni table ni salle : le plateau et les quatre livres seulement.
 // Chaque objet (carte, tuile) garde une position cible ; il y glisse tout seul, ce qui anime les déplacements.
 const Table3D = (() => {
@@ -27,6 +28,7 @@ const Table3D = (() => {
   const ventes = new Map();     // uid d'une carte vendue -> joueur qui l'a vendue
   const cacheTex = new Map();
   let surClic = null;
+  let surSurvolDoigt = null;   // (x, y) pendant un survol au doigt, (null) à la fin
   let survol = null;
   let marque = null;   // carte du marché choisie par un joueur : { cle, mat }, son halo prend la couleur du joueur
   let glisse = null;
@@ -1596,6 +1598,7 @@ const Table3D = (() => {
   function init(el, options = {}) {
     conteneur = el;
     surClic = options.onClic || null;
+    surSurvolDoigt = options.onSurvolDoigt || null;
     // Sur un portable à deux cartes graphiques, on demande la plus puissante. Sur un écran très fin
     // (2 pixels par point ou plus), l'anticrénelage coûte cher pour un gain à peine visible.
     renderer = new THREE.WebGLRenderer({ antialias: !MOBILE && devicePixelRatio < 2, powerPreference: 'high-performance' });
@@ -4624,7 +4627,9 @@ const Table3D = (() => {
     appui = null;
     survol = null;
     doigts.clear();
-    pince = null;
+    deux = null;
+    clearTimeout(minuteurSurvol);
+    if (survolDoigt) finSurvolDoigt();
     renderer.domElement.style.cursor = '';
     for (const e of [...entites.values()]) retirer(e);
     ventes.clear();
@@ -5796,29 +5801,44 @@ const Table3D = (() => {
   let aViser = null;   // dernier mouvement de la souris, pas encore traité
 
   // ----- Au doigt -----
-  // Toucher une carte libre du marché la choisit ; toucher une autre carte, un bâtiment, un monument ou une découverte
-  // en montre l'aperçu, jusqu'au toucher suivant. Un doigt qui glisse tourne la caméra (elle revient en place au
-  // relâchement, comme au clic droit) ; deux doigts zooment et déplacent la vue ; deux touchers rapides dans le vide
-  // la recentrent. Dans un livre : toucher une carte l'agrandit, glisser vers la gauche ou la droite tourne la page.
-  const doigts = new Map();   // pointerId -> { x, y, x0, y0 }
-  let pince = null;           // deux doigts posés : { d, zoom, mx, my }
+  // Un doigt : toucher une carte libre du marché la choisit ; toucher une autre carte, un bâtiment, un monument ou une
+  // découverte en montre l'aperçu, jusqu'au toucher suivant ; deux touchers rapides dans le vide recentrent la vue.
+  // Un doigt qui glisse (ou qui reste appuyé) survole, comme la souris qui passe sur la table : carte soulevée, aperçu
+  // au-dessus du doigt ; le lever termine le survol, sans rien choisir.
+  // Deux doigts qui glissent ensemble tournent la caméra (elle revient en place quand ils se lèvent, comme au clic droit) ;
+  // les écarter ou les rapprocher zoome vers l'endroit pincé.
+  // Dans un livre : un doigt survole les cartes, toucher une carte l'agrandit, toucher le reste de la page la tourne,
+  // deux doigts qui glissent vers la gauche ou la droite tournent la page.
+  const doigts = new Map();   // pointerId -> { x, y }
+  let deux = null;            // deux doigts posés : { d, zoom, mx, my, mx0 } ; gardé jusqu'à ce que tous se lèvent
   let toucherVide = 0;        // heure du dernier toucher tombé dans le vide (double toucher : recentrer)
   const SEUIL_DOIGT = 10;     // px : au-delà, le doigt glisse au lieu de toucher
+  const DELAI_SURVOL = 350;   // ms d'appui immobile avant le survol
+  let minuteurSurvol = null;
+  let survolDoigt = false;
+
+  const milieu = () => {
+    const [a, b] = [...doigts.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  };
 
   function poserDoigt(e, cv) {
     try { cv.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
-    doigts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
-    if (doigts.size === 1) {
+    doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    clearTimeout(minuteurSurvol);
+    if (doigts.size === 1 && !deux) {
       appui = { x: e.clientX, y: e.clientY };
+      minuteurSurvol = setTimeout(() => entrerSurvolDoigt(e.pointerId), DELAI_SURVOL);
       return;
     }
-    // Deuxième doigt : ni toucher ni rotation, on pince.
+    // Deuxième doigt : ni toucher ni survol, la caméra suit les deux doigts.
     appui = null;
+    if (survolDoigt) finSurvolDoigt();
     survol = null;   // l'aperçu ouvert se referme
-    if (glisse) lacherCamera();
-    if (biblio.actif || doigts.size !== 2) return;
-    const [a, b] = [...doigts.values()];
-    pince = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: voulu.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    if (doigts.size !== 2) return;
+    const m = milieu();
+    deux = { ...m, zoom: voulu.zoom, mx0: m.mx };
+    if (!biblio.actif) prendreCamera(m.mx, m.my);
   }
 
   function bougerDoigt(e) {
@@ -5826,46 +5846,69 @@ const Table3D = (() => {
     if (!d) return;
     d.x = e.clientX;
     d.y = e.clientY;
-    if (biblio.actif) return;
-    if (pince) {
+    if (deux) {
       if (doigts.size < 2) return;
-      const [a, b] = [...doigts.values()];
-      voulu.zoom = clamp(pince.zoom * pince.d / (Math.hypot(a.x - b.x, a.y - b.y) || 1), ZOOM.min, ZOOM.max);
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      deplacerVue(mx - pince.mx, my - pince.my);
-      pince.mx = mx;
-      pince.my = my;
+      const m = milieu();
+      deux.mx = m.mx;
+      deux.my = m.my;
+      if (biblio.actif) return;
+      zoomerVers(deux.zoom * deux.d / m.d, m.mx, m.my);
+      if (glisse) tournerCamera(m.mx, m.my);
       return;
     }
-    if (!glisse && appui && Math.hypot(d.x - appui.x, d.y - appui.y) > SEUIL_DOIGT) {
-      appui = null;
-      prendreCamera(d.x, d.y);
+    if (survolDoigt) return survolerDoigt(d);
+    if (appui && Math.hypot(d.x - appui.x, d.y - appui.y) > SEUIL_DOIGT) {
+      clearTimeout(minuteurSurvol);
+      entrerSurvolDoigt(e.pointerId);
     }
-    if (glisse) tournerCamera(d.x, d.y);
   }
 
   function leverDoigt(e) {
     const d = doigts.get(e.pointerId);
     doigts.delete(e.pointerId);
     if (!d) return;
-    if (pince) {
-      // Les doigts restants ne font plus rien jusqu'à ce qu'ils se lèvent tous.
-      if (!doigts.size) pince = null;
+    clearTimeout(minuteurSurvol);
+    if (survolDoigt) return finSurvolDoigt();
+    if (deux) {
+      if (glisse) lacherCamera();
+      if (doigts.size) return;   // les doigts restants ne font plus rien jusqu'à ce qu'ils se lèvent tous
+      const dx = deux.mx - deux.mx0;
+      deux = null;
+      if (biblio.actif && Math.abs(dx) > 40) tournerPage(dx < 0 ? 1 : -1);
       return;
     }
-    if (glisse) return lacherCamera();
     const touche = appui && !doigts.size && e.type === 'pointerup';
     appui = null;
     if (!touche) return;
-    if (biblio.actif) {
-      const dx = e.clientX - d.x0;
-      const dy = e.clientY - d.y0;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) return tournerPage(dx < 0 ? 1 : -1);
-      if (Math.hypot(dx, dy) < 2 * SEUIL_DOIGT) toucherBiblio(e);
-      return;
-    }
+    if (biblio.actif) return toucherBiblio(e);
     toucherTable(e);
+  }
+
+  // Le doigt glisse, ou l'appui long a tenu : il survole. Un petit tic de vibration le signale (Android).
+  function entrerSurvolDoigt(id) {
+    const d = doigts.get(id);
+    if (!d || !appui || doigts.size !== 1 || verrou) return;
+    appui = null;
+    survolDoigt = true;
+    try { navigator.vibrate?.(10); } catch { /* vibreur indisponible */ }
+    survolerDoigt(d);
+  }
+
+  function survolerDoigt(d) {
+    const ev = { clientX: d.x, clientY: d.y };
+    // Sur la table, ce qui est visé est cherché une fois par image, comme pour la souris.
+    if (biblio.actif) viserBiblio(ev);
+    else aViser = ev;
+    if (surSurvolDoigt) surSurvolDoigt(d.x, d.y);
+  }
+
+  function finSurvolDoigt() {
+    survolDoigt = false;
+    aViser = null;
+    survol = null;
+    biblio.survol = null;
+    biblio.carte = null;
+    if (surSurvolDoigt) surSurvolDoigt(null);
   }
 
   // Les cartes sont petites sous le doigt : si rien n'est touché pile, on cherche autour du point touché.
@@ -5908,13 +5951,24 @@ const Table3D = (() => {
     if (biblio.cote) tournerPage(biblio.cote);
   }
 
-  // Deux doigts qui glissent ensemble : la vue suit, sans sortir du plateau.
-  function deplacerVue(dx, dy) {
-    const h = conteneur.clientHeight || 1;
-    const k = (2 * cam.R * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h;
+  // Pincement : zoom vers le point du plateau sous les doigts (il reste sous eux), sans sortir du plateau.
+  function zoomerVers(zoom, x, y) {
+    const z0 = voulu.zoom;
+    const z = clamp(zoom, ZOOM.min, ZOOM.max);
+    if (Math.abs(z - z0) < 1e-4) return;
+    voulu.zoom = z;
+    const r = renderer.domElement.getBoundingClientRect();
+    ndcCurseur.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    rayonCurseur.setFromCamera(ndcCurseur, camera);
+    if (!rayonCurseur.ray.intersectPlane(planTable, pointPlan)) return;
+    // Point pincé dans le repère du joueur (celui des vues).
+    const [co, si] = [Math.cos(voulu.az), Math.sin(voulu.az)];
+    const px = pointPlan.x * co - pointPlan.z * si;
+    const pz = pointPlan.x * si + pointPlan.z * co;
     const centre = viseVue(VUES[vue]);
-    voulu.panX = clamp(voulu.panX - dx * k, -5.4 - centre.x, 5.4 - centre.x);
-    voulu.panZ = clamp(voulu.panZ - (dy * k) / Math.max(0.45, Math.cos(cam.pol)), -6.4 - centre.z, 6.4 - centre.z);
+    const k = z / z0;
+    voulu.panX = clamp(px + (centre.x + voulu.panX - px) * k - centre.x, -5.4 - centre.x, 5.4 - centre.x);
+    voulu.panZ = clamp(pz + (centre.z + voulu.panZ - pz) * k - centre.z, -6.4 - centre.z, 6.4 - centre.z);
   }
 
   function recentrer() {
@@ -5923,7 +5977,7 @@ const Table3D = (() => {
     voulu.panZ = 0;
   }
 
-  // Rotation de la caméra (clic droit maintenu, ou un doigt qui glisse).
+  // Rotation de la caméra (clic droit maintenu, ou deux doigts qui glissent).
   function prendreCamera(x, y) {
     // On repart de l'endroit où se trouve la caméra, même si elle revenait encore à sa place.
     voulu.dAz = ecartAngle(cam.az, voulu.az);
@@ -6017,6 +6071,12 @@ const Table3D = (() => {
     if (centre) {
       apercu.el.style.left = `${clamp(x - l / 2, 8, r.width - l - 8)}px`;
       apercu.el.style.top = `${clamp(y - h / 2, 8, r.height - h - 8)}px`;
+      return;
+    }
+    if (survolDoigt) {
+      // Le doigt cache ce qui est dessous : l'aperçu se met au-dessus de lui, ou en dessous s'il est dans le haut.
+      apercu.el.style.left = `${clamp(x - l / 2, 8, r.width - l - 8)}px`;
+      apercu.el.style.top = `${clamp(y > r.height / 2 ? y - h - 48 : y + 48, 8, r.height - h - 8)}px`;
       return;
     }
     const gauche = x + 24 + l > r.width ? x - 24 - l : x + 24;
@@ -6232,7 +6292,7 @@ const Table3D = (() => {
     cam.pol += (clamp(polaireBase() + voulu.dPol, POL_MIN, POL_MAX) - cam.pol) * k;
     // Changement de vue : la caméra glisse vers la nouvelle cible et la nouvelle distance.
     // Pendant un pincement, la vue suit les doigts de près.
-    const kv = 1 - Math.exp(-dt / (pince ? 45 : 260));
+    const kv = 1 - Math.exp(-dt / (deux ? 45 : 260));
     const v = VUES[vue];
     const local = viseVue(v);
     local.x += voulu.panX;

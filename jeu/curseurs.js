@@ -5,7 +5,8 @@
 // en fraction de cet élément ; sur le bandeau d'un joueur, en fraction du bandeau de ce joueur (en bas chez lui,
 // en haut chez l'autre). Quand il survole une carte, on voit sa loupe (la fiche reste chez lui).
 // Dans la bibliothèque, chacun est seul : son curseur disparaît de l'écran de l'autre le temps qu'il y reste.
-// Sans souris (téléphone), pas de curseur à soi : on voit seulement celui de l'adversaire s'il en a un.
+// Sans souris (téléphone), pas de curseur à soi : on voit celui de l'adversaire s'il en a un, et le doigt qui survole
+// (appui long) est envoyé à l'adversaire comme un curseur.
 const Curseurs = (() => {
   const NEUTRE = '#e9dcc0';
   const ENVOI = 60;   // ms entre deux positions envoyées à l'adversaire
@@ -52,6 +53,7 @@ const Curseurs = (() => {
     x: null, y: null,   // position affichée (lissée)
   };
   let dernier = '';
+  let doigtPose = false;   // téléphone : un doigt survole la table
   let dernierEnvoi = 0;
 
   function dessiner(c, forme, couleur) {
@@ -132,7 +134,10 @@ const Curseurs = (() => {
 
   function boucle(t) {
     requestAnimationFrame(boucle);
-    if (!actif) return majAdverse();
+    if (!actif) {
+      if (doigtPose && t - dernierEnvoi > ENVOI) { dernierEnvoi = t; envoyer(viser()); }
+      return majAdverse();
+    }
     // La caméra peut bouger sans que la souris bouge : ce qui est visé est recalculé régulièrement.
     if (t - dernierEnvoi > ENVOI) {
       moi.bouge = false;
@@ -212,6 +217,13 @@ const Curseurs = (() => {
       n.style.setProperty('--c', adv.couleur);
     },
     recevoir(msg) { if (adv.el) adv.cible = msg.v || null; },
+    // Téléphone : position du doigt qui survole (page), ou null quand il se lève.
+    doigt(x, y) {
+      if (actif) return;
+      doigtPose = x !== null;
+      moi.dedans = doigtPose;
+      if (doigtPose) { moi.x = x; moi.y = y; } else envoyer(null);
+    },
     demarrer,
   };
 })();

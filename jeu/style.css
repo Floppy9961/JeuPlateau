@@ -1161,3 +1161,15 @@ html.mobile .titre-couverture span:last-child { font-size: calc(var(--page-l) * 
   html.mobile .action { flex-direction: row; align-items: flex-start; }
   html.mobile .action-options { flex: 1; }
 }
+
+/* Téléphone tenu en largeur : conseil de le tourner en hauteur (une fois, il s'efface seul ou au toucher) */
+#conseil-orientation {
+  position: fixed; z-index: 260; left: 50%; top: calc(8px + env(safe-area-inset-top)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  max-width: calc(100% - 24px); padding: 8px 16px;
+  background: rgba(30, 24, 18, .95); color: var(--texte);
+  border: 1px solid var(--accent); border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .55);
+  font-size: 14px; animation: fondu .3s ease-out;
+}
+#conseil-orientation svg { width: 22px; height: 22px; flex: none; color: var(--accent); }

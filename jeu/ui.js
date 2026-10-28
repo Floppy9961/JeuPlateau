@@ -1235,13 +1235,38 @@
   pleinEcran.hidden = !MOBILE || !document.fullscreenEnabled;
   pleinEcran.addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    // En plein écran, le téléphone reste en hauteur (Android ; ailleurs, le verrou est simplement refusé).
+    else {
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => screen.orientation?.lock?.('portrait'))
+        .catch(() => {});
+    }
   });
   document.addEventListener('fullscreenchange', () => {
     pleinEcran.textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran';
   });
+  // Le jeu est pensé pour un téléphone tenu en hauteur : les deux cités se font face de haut en bas de l'écran,
+  // comme sur le plateau, et le clavier laisse le livre des noms visible. Tenu en largeur, il reste jouable ;
+  // un conseil le rappelle une fois, sans bloquer.
   if (MOBILE) {
-    $('#aide-camera').textContent = 'Touche une carte · Glisse : tourner · Pince : zoomer · Double toucher : recentrer';
+    const paysage = matchMedia('(orientation: landscape)');
+    let conseille = false;
+    const conseiller = () => {
+      if (conseille || !paysage.matches) return;
+      conseille = true;
+      const c = elem(`<div id="conseil-orientation" role="status">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M2.5 9.5a8 8 0 0 1 3-5.5M2 4.5v2.7h2.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>Le jeu est pensé pour un téléphone tenu en hauteur.</span></div>`);
+      document.body.append(c);
+      const retirer = () => c.remove();
+      c.addEventListener('click', retirer);
+      setTimeout(retirer, 6000);
+      paysage.addEventListener('change', retirer, { once: true });
+    };
+    paysage.addEventListener('change', conseiller);
+    conseiller();
+    $('#aide-camera').textContent = 'Touche : choisir · Glisse un doigt : survoler · Deux doigts : tourner et zoomer · Double toucher : recentrer';
   }
   const majBoutonSon = () => {
     const b = $('#btn-son');
@@ -1343,6 +1368,7 @@
   // Les icônes de ressource sont prêtes avant de dessiner la moindre carte.
   Icones.charger().catch(() => {}).then(() => {
     Table3D.init($('#scene'), {
+      onSurvolDoigt: (x, y) => Curseurs.doigt(x, y),
       onClic: (r, k) => {
         if (enIntro || Jeu.etat().phase !== 'jeu' || !aMoi(Jeu.etat())) return;
         selectionner({ r, k });
