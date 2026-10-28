@@ -2,20 +2,40 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#14110e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Cités rivales</title>
+  <script>
+    // Téléphone ou PC : décidé une fois, au lancement. Sur téléphone, ni salle ni décor (seulement le plateau et
+    // les quatre livres), interface et commandes tactiles. « ?appareil=mobile » ou « ?appareil=pc » force le choix.
+    window.MOBILE = (() => {
+      const force = new URLSearchParams(location.search).get('appareil');
+      if (force === 'mobile' || force === 'pc') return force === 'mobile';
+      if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+      if (/Android.+Mobile|iPhone|iPod|Windows Phone|Mobile Safari/i.test(navigator.userAgent)) return true;
+      // Écran tactile sans souris, petit : téléphone (ou petite tablette) qui ne s'annonce pas comme tel.
+      const tactile = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+      return tactile && Math.min(screen.width, screen.height) <= 820;
+    })();
+    document.documentElement.classList.add(window.MOBILE ? 'mobile' : 'pc');
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header id="entete">
+    <button id="btn-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><span></span></button>
     <h1>Cités rivales</h1>
     <div id="statut"></div>
-    <div class="entete-boutons">
+    <div class="entete-boutons" id="menu">
       <button id="btn-debug" hidden>Debug</button>
       <button id="btn-journal">Journal</button>
       <button id="btn-bibliotheque">Bibliothèque</button>
       <button id="btn-son" aria-pressed="false">Son : oui</button>
       <button id="btn-regles">Règles</button>
+      <button id="btn-plein-ecran" hidden>Plein écran</button>
       <button id="btn-nouvelle">Nouvelle partie</button>
     </div>
   </header>

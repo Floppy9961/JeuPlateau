@@ -5,6 +5,7 @@
 // en fraction de cet élément ; sur le bandeau d'un joueur, en fraction du bandeau de ce joueur (en bas chez lui,
 // en haut chez l'autre). Quand il survole une carte, on voit sa loupe (la fiche reste chez lui).
 // Dans la bibliothèque, chacun est seul : son curseur disparaît de l'écran de l'autre le temps qu'il y reste.
+// Sans souris (téléphone), pas de curseur à soi : on voit seulement celui de l'adversaire s'il en a un.
 const Curseurs = (() => {
   const NEUTRE = '#e9dcc0';
   const ENVOI = 60;   // ms entre deux positions envoyées à l'adversaire
@@ -131,6 +132,7 @@ const Curseurs = (() => {
 
   function boucle(t) {
     requestAnimationFrame(boucle);
+    if (!actif) return majAdverse();
     // La caméra peut bouger sans que la souris bouge : ce qui est visé est recalculé régulièrement.
     if (t - dernierEnvoi > ENVOI) {
       moi.bouge = false;
@@ -169,11 +171,12 @@ const Curseurs = (() => {
   }
 
   function demarrer() {
+    adv.el = creer('curseur-adverse');
+    adv.el.insertAdjacentHTML('beforeend', '<span class="curseur-nom"></span>');
+    requestAnimationFrame(boucle);
     if (!actif) return;
     document.documentElement.classList.add('curseurs-perso');
     moi.el = creer('curseur-moi');
-    adv.el = creer('curseur-adverse');
-    adv.el.insertAdjacentHTML('beforeend', '<span class="curseur-nom"></span>');
     dessiner(moi, 'fleche', moi.couleur);
     document.addEventListener('pointermove', (e) => {
       if (e.pointerType && e.pointerType !== 'mouse') return;
@@ -192,7 +195,6 @@ const Curseurs = (() => {
       moi.el.classList.remove('visible');
       envoyer(null);
     });
-    requestAnimationFrame(boucle);
   }
 
   return {

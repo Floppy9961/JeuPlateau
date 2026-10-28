@@ -25,6 +25,7 @@
 body {
   margin: 0;
   height: 100vh;
+  height: 100dvh;   /* téléphone : hauteur réellement visible, barre d'adresse comprise */
   overflow: hidden;
   background: radial-gradient(ellipse at 50% 60%, #2e2820 0%, #14110e 75%);
   color: var(--texte);
@@ -48,7 +49,10 @@ button {
   cursor: pointer;
   transition: background .15s, transform .15s, border-color .15s;
 }
-button:hover:not(:disabled) { background: #40382e; border-color: var(--accent); }
+/* Au doigt, un survol « collerait » après le toucher : les effets de survol sont réservés à la souris. */
+@media (hover: hover) {
+  button:hover:not(:disabled) { background: #40382e; border-color: var(--accent); }
+}
 button:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ---------- En-tête ---------- */
@@ -70,6 +74,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .entete-boutons { display: flex; gap: 8px; }
 #btn-journal { display: none; }
+#btn-menu { display: none; }
+#btn-plein-ecran[hidden] { display: none; }
 
 /* ---------- Bandeaux d'informations des joueurs ---------- */
 
@@ -495,7 +501,7 @@ body.journal-ferme #journal { padding-left: 0; padding-right: 0; border-left-col
   display: flex; flex-direction: column; gap: 6px;
   padding: 12px;
 }
-.tuile:hover { transform: translateY(-3px); }
+@media (hover: hover) { .tuile:hover { transform: translateY(-3px); } }
 .emplacement { position: relative; display: flex; }
 /* Monument déjà pris : grisé, avec le nom de qui l'a au-dessus, à sa couleur. */
 .tuile.pris { filter: grayscale(1); opacity: .35; transition: filter .3s, opacity .3s; }
@@ -941,4 +947,217 @@ html.curseurs-perso, html.curseurs-perso * { cursor: none !important; }
   position: absolute; left: 50%; top: 50%;
   font-weight: 900; color: #f6d47c; white-space: nowrap;
   text-shadow: 0 3px 0 #7a4f12, 0 6px 18px rgba(0, 0, 0, .8), 0 0 40px rgba(240, 195, 106, .6);
+}
+
+/* ======================================================================
+   Téléphone (html.mobile, décidé au lancement dans index.html)
+   Pas de décor autour du plateau ; en-tête réduit à un menu, bandeaux des joueurs compacts,
+   fenêtres à la largeur de l'écran, cibles tactiles d'au moins 40 px.
+   ====================================================================== */
+
+html.mobile, html.mobile body { overscroll-behavior: none; }
+html.mobile body {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-areas: "entete" "hudloin" "scene" "hudpres";
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #0b0806;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html.mobile input { -webkit-user-select: text; user-select: text; }
+html.mobile button { touch-action: manipulation; }
+html.mobile button:active:not(:disabled) { background: #40382e; border-color: var(--accent); }
+html.mobile #scene::after { display: none; }
+
+/* En-tête : menu, Âge et à qui le tour */
+html.mobile #entete { position: relative; z-index: 70; gap: 10px; padding: 4px 8px; min-height: 46px; }
+html.mobile #entete h1 { display: none; }
+html.mobile #statut { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.mobile #statut .age { padding: 2px 8px; margin-right: 6px; }
+html.mobile #btn-menu {
+  display: grid; place-items: center; flex: none;
+  width: 42px; height: 38px; padding: 0;
+}
+#btn-menu span, #btn-menu span::before, #btn-menu span::after {
+  display: block; width: 18px; height: 2px; border-radius: 1px; background: currentColor;
+}
+#btn-menu span { position: relative; }
+#btn-menu span::before, #btn-menu span::after { content: ""; position: absolute; left: 0; transition: transform .2s; }
+#btn-menu span::before { top: -6px; }
+#btn-menu span::after { top: 6px; }
+body.menu-ouvert #btn-menu span { background: transparent; }
+body.menu-ouvert #btn-menu span::before { transform: translateY(6px) rotate(45deg); }
+body.menu-ouvert #btn-menu span::after { transform: translateY(-6px) rotate(-45deg); }
+html.mobile .entete-boutons {
+  position: absolute; left: 8px; top: calc(100% + 4px);
+  display: none; flex-direction: column; gap: 6px;
+  min-width: 220px; padding: 8px;
+  background: var(--panneau); border: 1px solid var(--bord); border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .6);
+  animation: monte .18s ease-out;
+}
+html.mobile body.menu-ouvert .entete-boutons { display: flex; }
+html.mobile .entete-boutons button { padding: 11px 14px; font-size: 16px; text-align: left; }
+html.mobile #btn-journal { display: block; }
+html.mobile body.intro #btn-menu { opacity: .35; pointer-events: none; }
+
+/* Bandeaux des joueurs : une ou deux lignes serrées */
+html.mobile .hud { gap: 3px 10px; padding: 4px 8px; font-size: 12px; }
+html.mobile #hud-pres { font-size: 12px; }
+html.mobile .hud h2 { font-size: 14px; max-width: 28vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.mobile .hud .or .piece-icone, html.mobile .hud .pv .piece-icone { width: 28px; height: 28px; }
+html.mobile .hud .or .piece-icone b, html.mobile .hud .pv .piece-icone b { font-size: 13px; }
+html.mobile .hud .bouclier .res-icone { width: 20px; height: 20px; }
+html.mobile .hud .res-icone { width: 17px; height: 17px; }
+html.mobile .hud .sci-icone { width: 19px; height: 19px; padding: 2px; }
+html.mobile .hud .label { font-size: 9px; letter-spacing: .03em; }
+html.mobile .hud-groupe { gap: 2px; }
+html.mobile .prod, html.mobile .prix { font-size: 11px; gap: 1px; }
+html.mobile .hud .lien-icone { width: 17px; height: 17px; }
+html.mobile .decouverte-mini { font-size: 10px; padding: 1px 5px; margin-left: 2px; }
+
+/* Plateau : aide en haut (elle s'efface après quelques secondes), points de vue en bas, au pouce */
+html.mobile #aide-camera {
+  top: 8px; bottom: auto;
+  max-width: calc(100% - 24px); white-space: normal; text-align: center;
+  font-size: 11px; line-height: 1.3; padding: 4px 12px; border-radius: 12px;
+  transition: opacity .8s;
+}
+html.mobile body.aide-vue #aide-camera { opacity: 0; }
+html.mobile #vues {
+  left: 50%; right: auto; top: auto; bottom: 8px; transform: translateX(-50%);
+  flex-direction: row; gap: 8px; opacity: .9;
+}
+html.mobile #vues button { width: 44px; height: 44px; padding: 8px 10px; }
+html.mobile body.biblio #vues { opacity: 0; pointer-events: none; }
+html.mobile #apercu-carte { width: min(200px, 52vw); }
+html.mobile #apercu-carte.grande { width: min(340px, 82vw, 56vh); }
+
+/* Journal : tiroir à droite, par-dessus le plateau */
+html.mobile #journal-fleche { display: none; }
+html.mobile #journal {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 90;
+  width: min(300px, 86vw);
+  padding: calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
+  background: var(--panneau); border-left: 1px solid var(--bord);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, .5);
+  font-size: 13px;
+  transform: translateX(105%); transition: transform .25s ease;
+}
+html.mobile #journal > * { width: auto; }
+html.mobile body.journal-ouvert #journal { transform: none; }
+
+/* Fenêtres de choix : à la largeur de l'écran, défilantes si besoin */
+html.mobile #modale { padding: calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom)); }
+html.mobile .boite {
+  width: 100%; max-width: 560px;
+  max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 14px 12px; border-radius: 14px;
+  overscroll-behavior: contain;
+}
+html.mobile .boite h2 { font-size: 18px; margin-bottom: 8px; }
+html.mobile .boite > p { font-size: 13px; margin: 0 0 10px; }
+html.mobile .choix-liste { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+html.mobile .choix-liste.colonne { grid-template-columns: 1fr; }
+html.mobile .choix-liste.cartes { grid-template-columns: repeat(3, 1fr); }
+html.mobile .tuile { width: auto; min-width: 0; padding: 10px; gap: 4px; font-size: 13px; }
+html.mobile .emplacement .tuile { width: 100%; }
+html.mobile .tuile span { font-size: 12px; }
+html.mobile .vignette-monument { width: 84px; height: 84px; margin: -4px 0 -6px; }
+html.mobile .vignette-carte { width: 100%; }
+html.mobile .tuile-carte b { font-size: 11px; }
+html.mobile .etape { font-size: 11px; gap: 2px; }
+html.mobile .etape .res-icone { width: 18px; height: 18px; }
+html.mobile .etape .piece-icone { width: 22px; height: 22px; }
+html.mobile .etape .effet-icone { width: 30px; height: 30px; }
+html.mobile .proprio { font-size: 13px; padding: 3px 10px; }
+
+/* Fenêtre d'action : la carte, puis les choix en pleine largeur */
+html.mobile .action { flex-direction: column; align-items: stretch; gap: 10px; }
+html.mobile .action-carte { gap: 4px; }
+html.mobile .cout-deploye-zone { height: 44px; }
+html.mobile .carte-rendu { width: min(170px, 44vw, 27dvh); }
+/* Construire | Vendre, puis les monuments deux par deux, puis Annuler */
+html.mobile .action-options { min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+html.mobile .action-options button { min-width: 0; padding: 8px 10px; }
+html.mobile .action-options button b { font-size: 14px; line-height: 1.2; }
+html.mobile .action-options button span { font-size: 11px; gap: 2px; }
+html.mobile .action-options .effet-icone { width: 26px; height: 26px; }
+html.mobile .action-options .piece-icone { width: 22px; height: 22px; }
+html.mobile .action-options .res-icone { width: 18px; height: 18px; }
+html.mobile .action-options .annuler { grid-column: 1 / -1; padding: 11px; }
+html.mobile .boutons button { padding: 10px 18px; font-size: 15px; }
+
+html.mobile .en-ligne { min-width: 0; }
+html.mobile .code-partie { font-size: 30px; }
+html.mobile .scores { min-width: 0; width: 100%; font-size: 13px; }
+html.mobile .scores td, html.mobile .scores th { padding: 5px 6px; }
+
+html.mobile #regles {
+  max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px);
+  padding: 14px 16px; font-size: 13.5px;
+}
+html.mobile #regles h2 { font-size: 19px; }
+html.mobile #regles ul { padding-left: 18px; }
+
+/* Bibliothèque : Retour en haut, livres voisins et pages en bas */
+html.mobile .biblio-retour { top: 10px; font-size: 15px; padding: 9px 20px 9px 16px; }
+html.mobile .biblio-livre {
+  top: auto; bottom: 10px; transform: none;
+  padding: 4px 10px 6px; border-radius: 12px;
+}
+html.mobile .biblio-livre.gauche { left: 8px; }
+html.mobile .biblio-livre.droite { right: 8px; }
+html.mobile .biblio-livre small { font-size: 10px; max-width: 72px; text-align: center; line-height: 1.1; }
+html.mobile .chiffre { font-size: 24px; }
+html.mobile .biblio-livre .chiffre::before, html.mobile .biblio-livre .chiffre::after { font-size: 18px; }
+html.mobile #biblio-pages { bottom: 12px; gap: 6px; padding: 3px 6px; }
+html.mobile #biblio-pages button { width: 40px; height: 40px; }
+html.mobile #biblio-num { min-width: 44px; font-size: 13px; }
+html.mobile #biblio-aide { bottom: 22px; font-size: 15px; text-align: center; width: 90%; }
+
+/* Livre des noms : dans le haut de l'écran (le clavier prend le bas), contenu à l'échelle de la page */
+html.mobile #livre {
+  --page-l: min(230px, calc((100vw - 24px) / 2));
+  padding: calc(env(safe-area-inset-top) + 9vh) 0 0;
+  place-items: start center;
+}
+html.mobile .page-contenu { width: 86%; gap: 9px; }
+html.mobile .page-contenu h2 { font-size: calc(var(--page-l) * .1); }
+html.mobile .case-nom { gap: 5px; }
+html.mobile .case-nom input { font-size: 16px; padding: 6px 7px; }
+html.mobile .coche { width: 36px; height: 36px; font-size: 18px; }
+html.mobile .palette { gap: 6px; }
+html.mobile .pastille { width: 27px; height: 27px; }
+html.mobile .consigne { font-size: 11px; }
+html.mobile .sceau { width: 46px; height: 46px; right: -8px; }
+html.mobile .titre-couverture { font-size: calc(var(--page-l) * .19); }
+html.mobile .titre-couverture span:last-child { font-size: calc(var(--page-l) * .14); }
+
+/* Téléphone tenu en largeur : les bandeaux des joueurs passent sur les côtés du plateau */
+@media (orientation: landscape) {
+  html.mobile body {
+    grid-template-columns: minmax(0, 150px) 1fr minmax(0, 150px);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "entete entete entete" "hudloin scene hudpres";
+  }
+  html.mobile #entete { min-height: 40px; padding: 2px 8px; }
+  html.mobile #btn-menu { height: 34px; }
+  html.mobile .hud {
+    flex-direction: column; flex-wrap: nowrap; align-items: flex-start; align-content: flex-start;
+    gap: 6px; padding: 8px; overflow-y: auto;
+    border: none;
+  }
+  html.mobile #hud-loin { border-right: 1px solid var(--bord); }
+  html.mobile #hud-pres { border-left: 1px solid var(--bord); }
+  html.mobile .hud h2 { max-width: 100%; }
+  html.mobile .hud-groupe { flex-wrap: wrap; }
+  html.mobile #vues { left: auto; right: 6px; top: 50%; bottom: auto; transform: translateY(-50%); flex-direction: column; }
+  html.mobile .hud .label { flex-basis: 100%; }
+  html.mobile #livre { --page-l: min(200px, calc((100vw - 24px) / 2), calc((100dvh - 30px) / 1.36)); padding-top: calc(env(safe-area-inset-top) + 10px); }
+  html.mobile .carte-rendu { width: min(150px, 30vw, 40dvh); }
+  html.mobile .action { flex-direction: row; align-items: flex-start; }
+  html.mobile .action-options { flex: 1; }
 }

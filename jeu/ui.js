@@ -7,6 +7,7 @@
     return t.content.firstElementChild;
   };
   const AGES = ['', 'I', 'II', 'III'];
+  const MOBILE = !!window.MOBILE; // téléphone : interface tactile et compacte (voir index.html)
 
   let selection = null; // { r, k } : carte du marché choisie
   let manche = null;      // choix des monuments : la manche affichée (s.draft.manche)
@@ -123,7 +124,7 @@
       : '';
     // Le fanion de coût est retiré de la carte et affiché en grand au-dessus (voir deployerCout).
     const cout = Table3D.imageCout(c);
-    const hauteur = 60;
+    const hauteur = MOBILE ? 44 : 60;
     const s = hauteur / cout.hauteur;
     const e = cout.etoffe;
     const largeur = cout.largeur * s;
@@ -388,7 +389,7 @@
       : `${s.joueurs[s.courant].nom} construit gratuitement une carte de la défausse`;
     const m = ouvrirModale(`
       <h2>${titre}</h2>
-      <div class="choix-liste">${Jeu.cartesAuChoix().map((c) => `
+      <div class="choix-liste cartes">${Jeu.cartesAuChoix().map((c) => `
         <button class="tuile tuile-carte" data-uid="${c.uid}">
           <img class="vignette-carte" src="${Table3D.imageCarte(c)}" alt="${c.name}"><b>${c.name}</b>
         </button>`).join('')}
@@ -484,7 +485,7 @@
   }
 
   const libelleImpossible = (c) => c.introuvable
-    ? "Ressources introuvables chez l'adversaire"
+    ? (MOBILE ? 'Ressources introuvables' : "Ressources introuvables chez l'adversaire")
     : `Trop cher (${c.total} pièces)`;
 
   function modaleAction(s) {
@@ -705,6 +706,7 @@
     Victoire.arreter();
     enIntro = true;
     document.body.classList.add('intro');
+    document.body.classList.remove('aide-vue');
     fermerModale();
     $('#statut').innerHTML = '';
     Table3D.introPreparer();
@@ -737,7 +739,9 @@
     debutPartie = performance.now();
     Table3D.allumerBougies(dureeMoyenne() * 1.2);
     Table3D.verrouiller(false);
-    montrerVue('globale');
+    // Sur téléphone, on joue d'abord dans le marché : les cartes y sont assez grandes pour le doigt.
+    montrerVue(MOBILE ? Table3D.vue('centre') : 'globale');
+    if (MOBILE) setTimeout(() => { if (ici === partie) document.body.classList.add('aide-vue'); }, 9000);
     // L'adversaire a pu jouer pendant notre animation de début : ses actions sont rejouées maintenant.
     recues.splice(0).forEach((msg) => appliquer(msg.nom, msg.args));
     render();
@@ -782,8 +786,8 @@
         const m = ouvrirModale(`
           <h2>Nouvelle partie</h2>
           ${message ? `<p class="en-ligne-etat erreur">${message}</p>` : ''}
-          <div class="choix-liste">
-            <button class="tuile" data-mode="local"><b>Sur ce PC</b><span>Deux joueurs sur le même écran, chacun son tour.</span></button>
+          <div class="choix-liste colonne">
+            <button class="tuile" data-mode="local"><b>${MOBILE ? 'Sur ce téléphone' : 'Sur ce PC'}</b><span>Deux joueurs sur le même écran, chacun son tour.</span></button>
             <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
             <button class="tuile" data-mode="rejoindre"><b>Rejoindre une partie</b><span>Saisis le code que ton adversaire t'a envoyé.</span></button>
           </div>`);
@@ -816,7 +820,7 @@
           <h2>${creer ? 'Créer une partie en ligne' : 'Rejoindre une partie'}</h2>
           <form class="en-ligne">
             ${creer ? '<div class="en-ligne-code" role="status"></div>' : ''}
-            ${creer ? '' : `<label>Code de la partie <input name="code" class="code" type="text" maxlength="${Reseau.LONGUEUR_CODE}" spellcheck="false" autocomplete="off" required></label>`}
+            ${creer ? '' : `<label>Code de la partie <input name="code" class="code" type="text" maxlength="${Reseau.LONGUEUR_CODE}" spellcheck="false" autocomplete="off" autocapitalize="characters" enterkeyhint="go" required></label>`}
             <p class="en-ligne-etat" role="status">${creer ? '<span class="attente">En attente de ton adversaire…</span>' : ''}</p>
             <div class="boutons">
               <button type="button" data-retour>Retour</button>
@@ -896,7 +900,7 @@
       <div class="page-contenu">
         <h2>Joueur ${i + 1} :</h2>
         <div class="case-nom">
-          <input data-i="${i}" type="text" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Nom du joueur ${i + 1}" disabled>
+          <input data-i="${i}" type="text" maxlength="16" spellcheck="false" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Nom du joueur ${i + 1}" disabled>
           <button class="coche" data-i="${i}" type="button" title="Valider" aria-label="Valider le nom du joueur ${i + 1}" disabled>✓</button>
         </div>
         <div class="palette" data-i="${i}" role="group" aria-label="Couleur du joueur ${i + 1}">
@@ -1209,7 +1213,36 @@
   ['#biblio-prec', '#biblio-suiv'].forEach((s) => $(s).addEventListener('click', (e) => Biblio.ouvrir(e.currentTarget.dataset.livre)));
   $('#biblio-pages').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => Biblio.tourner(Number(b.dataset.sens))));
 
-  $('#btn-regles').addEventListener('click', () => $('#regles').showModal());
+  $('#btn-regles').addEventListener('click', () => {
+    const d = $('#regles');
+    d.showModal();
+    d.scrollTop = 0;   // le bouton Fermer, en bas, prend le focus : on garde le début du texte à l'écran
+  });
+
+  // Téléphone : les boutons de l'en-tête sont rangés dans un menu ; le journal est un tiroir.
+  // L'un comme l'autre se referme dès qu'on touche ailleurs (ou qu'on choisit une entrée du menu).
+  const menuOuvert = (ouvert) => {
+    document.body.classList.toggle('menu-ouvert', ouvert);
+    $('#btn-menu').setAttribute('aria-expanded', String(ouvert));
+  };
+  $('#btn-menu').addEventListener('click', () => menuOuvert(!document.body.classList.contains('menu-ouvert')));
+  $('#menu').addEventListener('click', (e) => { if (e.target.closest('button')) menuOuvert(false); });
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#menu, #btn-menu')) menuOuvert(false);
+    if (!e.target.closest('#journal, #btn-journal')) document.body.classList.remove('journal-ouvert');
+  }, { capture: true });
+  const pleinEcran = $('#btn-plein-ecran');
+  pleinEcran.hidden = !MOBILE || !document.fullscreenEnabled;
+  pleinEcran.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  });
+  document.addEventListener('fullscreenchange', () => {
+    pleinEcran.textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran';
+  });
+  if (MOBILE) {
+    $('#aide-camera').textContent = 'Touche une carte · Glisse : tourner · Pince : zoomer · Double toucher : recentrer';
+  }
   const majBoutonSon = () => {
     const b = $('#btn-son');
     b.textContent = Sons.estMuet() ? 'Son : non' : 'Son : oui';

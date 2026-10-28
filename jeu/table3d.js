@@ -1,5 +1,7 @@
 // Table de jeu en 3D (Three.js) : plateau en bois, cartes en volume posées dessus.
 // Clic droit maintenu + souris : la caméra tourne autour du plateau ; au relâchement elle revient en douceur.
+// Au doigt (téléphone, tablette) : toucher choisit, un doigt qui glisse tourne la caméra, deux doigts zooment et déplacent la vue.
+// Sur téléphone (window.MOBILE), ni table ni salle : le plateau et les quatre livres seulement.
 // Chaque objet (carte, tuile) garde une position cible ; il y glisse tout seul, ce qui anime les déplacements.
 const Table3D = (() => {
   const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -15,6 +17,8 @@ const Table3D = (() => {
   const POL_MIN = 0.02;         // vue presque à la verticale du plateau
   const POL_MAX = 1.45;         // vue rasante, juste au-dessus du bois
   const POLICE = 'system-ui, "Segoe UI", sans-serif';
+  const MOBILE = !!window.MOBILE;
+  const ZOOM = { min: 0.35, max: 1.25 };   // pincement : fraction de la distance de la vue
 
   let renderer, scene, camera, conteneur;
   const raycaster = new THREE.Raycaster();
@@ -35,16 +39,18 @@ const Table3D = (() => {
 
   // Points de vue, dans le repère du joueur assis devant (+z vers lui) : le joueur 2 voit la même chose en miroir.
   // zone : rectangle [x0, x1, z0, z1] du plateau qui doit tenir à l'écran ; vise : point regardé (z), sinon le centre de la zone.
+  // portrait : zone plus étroite sur un téléphone tenu en hauteur (le marché seul, sans les découvertes, pour des cartes
+  // assez grandes sous le doigt).
   const VUES = [
     { id: 'joueur', nom: 'Ma cité', pol: 0.72, zone: [-4.75, 4.75, 2.55, 5.75] },
-    { id: 'centre', nom: 'Marché', pol: 0.62, zone: [-2.75, 4.3, -1.95, 1.95] },
+    { id: 'centre', nom: 'Marché', pol: 0.62, zone: [-2.75, 4.3, -1.95, 1.95], portrait: [-2.7, 2.7, -2.05, 2.05] },
     { id: 'adversaire', nom: 'Cité adverse', pol: 0.62, zone: [-4.75, 4.75, -5.75, -2.55] },
     { id: 'globale', nom: 'Vue globale', pol: POLAIRE, zone: [-5.8, 5.8, -6.6, 6.6], vise: 0.6 },
   ];
   let vue = VUES.length - 1;
 
   const cam = { az: 0, pol: POLAIRE, R: 14, vise: V() };
-  const voulu = { az: 0, dAz: 0, dPol: 0 };
+  const voulu = { az: 0, dAz: 0, dPol: 0, zoom: 1, panX: 0, panZ: 0 };
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const ecartAngle = (a, b) => ((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
@@ -1592,17 +1598,21 @@ const Table3D = (() => {
     surClic = options.onClic || null;
     // Sur un portable à deux cartes graphiques, on demande la plus puissante. Sur un écran très fin
     // (2 pixels par point ou plus), l'anticrénelage coûte cher pour un gain à peine visible.
-    renderer = new THREE.WebGLRenderer({ antialias: devicePixelRatio < 2, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: !MOBILE && devicePixelRatio < 2, powerPreference: 'high-performance' });
     qualite.niveau = lireNiveauQualite();
     renderer.setPixelRatio(ratioQualite());
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     // Les ombres ne sont recalculées que quand quelque chose bouge sur la table (voir boucle).
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     el.append(renderer.domElement);
-    apercu = { el: document.createElement('div'), img: new Image(), cle: null };
+    apercu = { el: document.createElement('div'), img: new Image(), cle: null, place: null };
     apercu.el.id = 'apercu-carte';
+    // Aperçu centré (au doigt) : sa hauteur n'est connue qu'une fois l'image chargée.
+    apercu.img.addEventListener('load', () => {
+      if (apercu.place) placerApercu(...apercu.place, renderer.domElement.getBoundingClientRect(), true);
+    });
     apercu.el.append(apercu.img);
     el.append(apercu.el);
 
@@ -1610,10 +1620,11 @@ const Table3D = (() => {
     // Le fond n'est presque jamais visible (la salle entoure la table). Une brume chaude commence juste
     // après le plateau : il reste net, le décor s'estompe doucement derrière.
     scene.background = new THREE.Color(0x0b0806);
-    scene.fog = new THREE.Fog(0x3a2c20, 26, 85);
+    if (!MOBILE) scene.fog = new THREE.Fog(0x3a2c20, 26, 85);
     camera = new THREE.PerspectiveCamera(38, 1, 0.3, 200);
 
-    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x3a2a1c, 0.32));
+    // Sans la salle (téléphone), ni feu ni torches : le ciel et le lustre éclairent un peu plus.
+    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x3a2a1c, MOBILE ? 0.5 : 0.32));
     // Grand cône de lumière chaude sur la table (comme sous un lustre) : le centre brille, la salle reste dans la pénombre.
     const lustre = new THREE.SpotLight(0xffd9a8, 0.45, 0, 0.62, 0.6, 0);
     lustre.position.set(1, 30, 3);
@@ -1711,7 +1722,9 @@ const Table3D = (() => {
     });
 
     construireTapis();
-    construireDecor();
+    // Sur téléphone, pas de salle autour : les livres de la bibliothèque flottent seuls à la place de la cheminée.
+    if (MOBILE) construireLivres();
+    else construireDecor();
   }
 
   // ---------- Décor autour du plateau ----------
@@ -4610,6 +4623,8 @@ const Table3D = (() => {
     glisse = null;
     appui = null;
     survol = null;
+    doigts.clear();
+    pince = null;
     renderer.domElement.style.cursor = '';
     for (const e of [...entites.values()]) retirer(e);
     ventes.clear();
@@ -4638,7 +4653,7 @@ const Table3D = (() => {
     pion.position.z = 0;
     jetons.forEach((j) => { j.userData.pris = false; j.scale.setScalar(1); });
     vue = VUES.findIndex((v) => v.id === 'globale');
-    Object.assign(voulu, { az: 0, dAz: 0, dPol: 0 });
+    Object.assign(voulu, { az: 0, dAz: 0, dPol: 0, zoom: 1, panX: 0, panZ: 0 });
   }
 
   // Place la caméra d'emblée du côté du joueur `devant`, sans faire le tour de la table.
@@ -4818,6 +4833,7 @@ const Table3D = (() => {
     decouverte: { cols: 2, rangs: 3, ratio: 320 / 200, nom: ['découverte', 'découvertes'] },
   };
   const TABLETTE = { y: Y_SOL + 14.8, z: -SALLE.z + 2.8 };    // dessus de la tablette, devant de la hotte
+  const LIVRES_HAUT = LIVRE.h + 0.7;                          // téléphone : hauteur de la rangée du haut
 
   const biblio = {
     actif: false, retour: false, k: 0,   // k : 0 à la table, 1 devant la cheminée
@@ -5431,12 +5447,14 @@ const Table3D = (() => {
 
     g.userData.livre = true;
     const { pages, sections } = pagesLivre(def.id);
-    const x = (i - 1.5) * 3.75;
+    // Sur la tablette, côte à côte ; sur téléphone (écran étroit, sans cheminée), en carré de deux sur deux.
+    const x = MOBILE ? (i % 2 - 0.5) * 3.75 : (i - 1.5) * 3.75;
+    const y = MOBILE && i < 2 ? LIVRES_HAUT : 0;
     return {
       def, g, plat, dos, pageD, pageG, feuille, recto, verso, u0, pages, sections,
       toiles: [], tex: [], planche: 0, prepa: false,
       vol: 0, ouv: 0, leve: 0, arc: 0.6,
-      repos: V(x - (W + deb) / 2, TABLETTE.y + H / 2 + deb + 0.02, TABLETTE.z + 0.62),
+      repos: V(x - (W + deb) / 2, TABLETTE.y + H / 2 + deb + 0.02 + y, TABLETTE.z + 0.62),
     };
   }
 
@@ -5482,8 +5500,10 @@ const Table3D = (() => {
   function calculerPoses() {
     const tg = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const pc = poses.cheminee;
-    const cible = tmpV.set(0, TABLETTE.y + 2.3, TABLETTE.z + 0.8);
-    const d = clamp(Math.max(9.3 / (tg * camera.aspect), 4.2 / tg), 9, 21);
+    const cible = tmpV.set(0, TABLETTE.y + 2.3 + (MOBILE ? LIVRES_HAUT / 2 : 0), TABLETTE.z + 0.8);
+    const d = MOBILE
+      ? clamp(Math.max(4.3 / (tg * camera.aspect), 5.3 / tg), 9, 40)
+      : clamp(Math.max(9.3 / (tg * camera.aspect), 4.2 / tg), 9, 21);
     pc.pos.set(0, cible.y + d * 0.14, cible.z + d);
     visee.position.copy(pc.pos);
     visee.lookAt(cible);
@@ -5492,7 +5512,10 @@ const Table3D = (() => {
     const pl = poses.lecture;
     const Lo = 2 * (LIVRE.l + LIVRE.deb);
     const Ho = LIVRE.h + 2 * LIVRE.deb;
-    const dl = Math.max(Ho / (2 * tg * 0.7), Lo / (2 * tg * camera.aspect * 0.62));
+    // Téléphone : le livre prend presque toute la largeur (les boutons sont au-dessus et en dessous).
+    const dl = MOBILE
+      ? Math.max(Ho / (2 * tg * 0.74), Lo / (2 * tg * camera.aspect * 0.97))
+      : Math.max(Ho / (2 * tg * 0.7), Lo / (2 * tg * camera.aspect * 0.62));
     pl.haut.set(0, 1, 0).applyQuaternion(pc.quat);
     pl.pos.set(0, 0, -dl).applyQuaternion(pc.quat).add(pc.pos).addScaledVector(pl.haut, -Ho * 0.03);
     pl.quat.copy(pc.quat).multiply(penche);
@@ -5517,7 +5540,7 @@ const Table3D = (() => {
     }
     const pc = poses.cheminee;
     biblio.lampe.position.copy(pc.pos).add(V(1.5, 2.5, -2));
-    biblio.lampe.intensity = 0.4 * biblio.k;
+    biblio.lampe.intensity = (MOBILE ? 0.85 : 0.4) * biblio.k;   // sans le feu de la cheminée, la lampe éclaire seule
   }
 
   // La caméra quitte sa place à la table pour la cheminée : position et orientation glissent ensemble.
@@ -5671,7 +5694,7 @@ const Table3D = (() => {
 
   // ----- Souris dans la bibliothèque -----
 
-  function viserBiblio(e) {
+  function viserBiblio(e, doigt = false) {
     const r = renderer.domElement.getBoundingClientRect();
     pointeur.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointeur, camera);
@@ -5699,7 +5722,9 @@ const Table3D = (() => {
       biblio.survol = biblio.livres.find((x) => x.g === o) || null;
     }
     renderer.domElement.style.cursor = biblio.survol || biblio.cote ? 'pointer' : '';
-    if (biblio.carte) placerApercu(e.clientX - r.left, e.clientY - r.top, r);
+    if (!biblio.carte) return;
+    if (doigt) majApercu();
+    placerApercu(doigt ? r.width / 2 : e.clientX - r.left, doigt ? r.height / 2 : e.clientY - r.top, r, doigt);
   }
 
   function clicBiblio() {
@@ -5720,41 +5745,30 @@ const Table3D = (() => {
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('pointerdown', (e) => {
       if (verrou) return;
+      if (e.pointerType === 'touch') return poserDoigt(e, cv);
       if (biblio.actif) {
         if (e.button === 0) appui = { x: e.clientX, y: e.clientY };
         return;
       }
       if (e.button === 2) {
-        // On repart de l'endroit où se trouve la caméra, même si elle revenait encore à sa place.
-        voulu.dAz = ecartAngle(cam.az, voulu.az);
-        voulu.dPol = cam.pol - polaireBase();
-        cam.az = voulu.az + voulu.dAz;
-        glisse = { x: e.clientX, y: e.clientY, az: voulu.dAz, pol: voulu.dPol };
+        prendreCamera(e.clientX, e.clientY);
         try { cv.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
         cv.style.cursor = 'grabbing';
-        survol = null;
       } else if (e.button === 0) {
         appui = { x: e.clientX, y: e.clientY };
       }
     });
     cv.addEventListener('pointermove', (e) => {
       if (verrou) return;
+      if (e.pointerType === 'touch') return bougerDoigt(e);
       if (biblio.actif) return viserBiblio(e);
-      if (glisse) {
-        voulu.dAz = glisse.az - (e.clientX - glisse.x) * 0.008;
-        voulu.dPol = clamp(glisse.pol - (e.clientY - glisse.y) * 0.005, POL_MIN - polaireBase(), POL_MAX - polaireBase());
-        return;
-      }
+      if (glisse) return tournerCamera(e.clientX, e.clientY);
       // Une souris rapide envoie bien plus d'événements que d'images : on ne vise qu'une fois par image.
       aViser = e;
     });
     const relacher = (e) => {
-      if (e.button === 2 && glisse) {
-        glisse = null;
-        voulu.dAz = 0;      // la caméra revient doucement à sa place
-        voulu.dPol = 0;
-        cv.style.cursor = '';
-      }
+      if (e.pointerType === 'touch') return leverDoigt(e);
+      if (e.button === 2 && glisse) lacherCamera();
       if (e.button === 0 && appui) {
         const bouge = Math.hypot(e.clientX - appui.x, e.clientY - appui.y);
         appui = null;
@@ -5769,7 +5783,9 @@ const Table3D = (() => {
     };
     cv.addEventListener('pointerup', relacher);
     cv.addEventListener('pointercancel', relacher);
-    cv.addEventListener('pointerleave', () => {
+    cv.addEventListener('pointerleave', (e) => {
+      // Un doigt qui se lève quitte aussi la toile : l'aperçu qu'il a ouvert reste affiché.
+      if (e.pointerType === 'touch') return;
       aViser = null;
       if (!glisse) survol = null;
       biblio.survol = null;
@@ -5778,6 +5794,154 @@ const Table3D = (() => {
   }
 
   let aViser = null;   // dernier mouvement de la souris, pas encore traité
+
+  // ----- Au doigt -----
+  // Toucher une carte libre du marché la choisit ; toucher une autre carte, un bâtiment, un monument ou une découverte
+  // en montre l'aperçu, jusqu'au toucher suivant. Un doigt qui glisse tourne la caméra (elle revient en place au
+  // relâchement, comme au clic droit) ; deux doigts zooment et déplacent la vue ; deux touchers rapides dans le vide
+  // la recentrent. Dans un livre : toucher une carte l'agrandit, glisser vers la gauche ou la droite tourne la page.
+  const doigts = new Map();   // pointerId -> { x, y, x0, y0 }
+  let pince = null;           // deux doigts posés : { d, zoom, mx, my }
+  let toucherVide = 0;        // heure du dernier toucher tombé dans le vide (double toucher : recentrer)
+  const SEUIL_DOIGT = 10;     // px : au-delà, le doigt glisse au lieu de toucher
+
+  function poserDoigt(e, cv) {
+    try { cv.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+    doigts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    if (doigts.size === 1) {
+      appui = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    // Deuxième doigt : ni toucher ni rotation, on pince.
+    appui = null;
+    survol = null;   // l'aperçu ouvert se referme
+    if (glisse) lacherCamera();
+    if (biblio.actif || doigts.size !== 2) return;
+    const [a, b] = [...doigts.values()];
+    pince = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: voulu.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
+
+  function bougerDoigt(e) {
+    const d = doigts.get(e.pointerId);
+    if (!d) return;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    if (biblio.actif) return;
+    if (pince) {
+      if (doigts.size < 2) return;
+      const [a, b] = [...doigts.values()];
+      voulu.zoom = clamp(pince.zoom * pince.d / (Math.hypot(a.x - b.x, a.y - b.y) || 1), ZOOM.min, ZOOM.max);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      deplacerVue(mx - pince.mx, my - pince.my);
+      pince.mx = mx;
+      pince.my = my;
+      return;
+    }
+    if (!glisse && appui && Math.hypot(d.x - appui.x, d.y - appui.y) > SEUIL_DOIGT) {
+      appui = null;
+      prendreCamera(d.x, d.y);
+    }
+    if (glisse) tournerCamera(d.x, d.y);
+  }
+
+  function leverDoigt(e) {
+    const d = doigts.get(e.pointerId);
+    doigts.delete(e.pointerId);
+    if (!d) return;
+    if (pince) {
+      // Les doigts restants ne font plus rien jusqu'à ce qu'ils se lèvent tous.
+      if (!doigts.size) pince = null;
+      return;
+    }
+    if (glisse) return lacherCamera();
+    const touche = appui && !doigts.size && e.type === 'pointerup';
+    appui = null;
+    if (!touche) return;
+    if (biblio.actif) {
+      const dx = e.clientX - d.x0;
+      const dy = e.clientY - d.y0;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) return tournerPage(dx < 0 ? 1 : -1);
+      if (Math.hypot(dx, dy) < 2 * SEUIL_DOIGT) toucherBiblio(e);
+      return;
+    }
+    toucherTable(e);
+  }
+
+  // Les cartes sont petites sous le doigt : si rien n'est touché pile, on cherche autour du point touché.
+  const AUTOUR = [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12], [9, 9], [-9, 9], [9, -9], [-9, -9], [22, 0], [-22, 0], [0, 22], [0, -22]];
+  function toucherTable(e) {
+    const r = renderer.domElement.getBoundingClientRect();
+    let vise = null;
+    for (const [dx, dy] of AUTOUR) {
+      viser({ clientX: e.clientX + dx, clientY: e.clientY + dy });
+      if (survol && (survol.accessible || apercuSurvole())) { vise = survol; break; }
+    }
+    const avant = apercu.cle;
+    survol = vise;
+    if (vise && vise.marche && vise.accessible && surClic) {
+      survol = null;
+      surClic(vise.marche.r, vise.marche.k);
+      return;
+    }
+    const a = apercuSurvole();
+    if (a && a.cle === avant) survol = null;   // la même carte touchée deux fois : l'aperçu se referme
+    else if (a) {
+      // Aperçu dans la moitié de l'écran où n'est pas le doigt.
+      majApercu();
+      placerApercu(r.width / 2, e.clientY - r.top < r.height / 2 ? r.height * 0.75 : r.height * 0.25, r, true);
+    }
+    if (a) return;
+    const maintenant = performance.now();
+    if (maintenant - toucherVide < 350) {
+      toucherVide = 0;
+      recentrer();
+    } else toucherVide = maintenant;
+  }
+
+  function toucherBiblio(e) {
+    const avant = biblio.carte;
+    viserBiblio(e, true);
+    if (biblio.survol && !biblio.ouvert && !biblio.ouverture) return ouvrirLivre(biblio.survol.def.id);
+    if (biblio.carte && biblio.carte === avant) { biblio.carte = null; return; }
+    if (biblio.carte || avant) return;   // une carte agrandie (ou refermée) : la page ne tourne pas
+    if (biblio.cote) tournerPage(biblio.cote);
+  }
+
+  // Deux doigts qui glissent ensemble : la vue suit, sans sortir du plateau.
+  function deplacerVue(dx, dy) {
+    const h = conteneur.clientHeight || 1;
+    const k = (2 * cam.R * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h;
+    const centre = viseVue(VUES[vue]);
+    voulu.panX = clamp(voulu.panX - dx * k, -5.4 - centre.x, 5.4 - centre.x);
+    voulu.panZ = clamp(voulu.panZ - (dy * k) / Math.max(0.45, Math.cos(cam.pol)), -6.4 - centre.z, 6.4 - centre.z);
+  }
+
+  function recentrer() {
+    voulu.zoom = 1;
+    voulu.panX = 0;
+    voulu.panZ = 0;
+  }
+
+  // Rotation de la caméra (clic droit maintenu, ou un doigt qui glisse).
+  function prendreCamera(x, y) {
+    // On repart de l'endroit où se trouve la caméra, même si elle revenait encore à sa place.
+    voulu.dAz = ecartAngle(cam.az, voulu.az);
+    voulu.dPol = cam.pol - polaireBase();
+    cam.az = voulu.az + voulu.dAz;
+    glisse = { x, y, az: voulu.dAz, pol: voulu.dPol };
+    survol = null;
+  }
+  function tournerCamera(x, y) {
+    voulu.dAz = glisse.az - (x - glisse.x) * 0.008;
+    voulu.dPol = clamp(glisse.pol - (y - glisse.y) * 0.005, POL_MIN - polaireBase(), POL_MAX - polaireBase());
+  }
+  function lacherCamera() {
+    glisse = null;
+    voulu.dAz = 0;      // la caméra revient doucement à sa place
+    voulu.dPol = 0;
+    renderer.domElement.style.cursor = '';
+  }
 
   // Cartes accessibles du marché (cliquables), cartes face visible et bâtiments des deux cités (survol : aperçu de la carte).
   function viser(e) {
@@ -5845,10 +6009,16 @@ const Table3D = (() => {
     apercu.el.classList.toggle('visible', !!a);
   }
 
-  // À côté du pointeur, du côté où il y a la place.
-  function placerApercu(x, y, r) {
+  // À côté du pointeur, du côté où il y a la place ; au doigt, centré sur (x, y).
+  function placerApercu(x, y, r, centre = false) {
     const l = apercu.el.offsetWidth;
     const h = apercu.el.offsetHeight;
+    apercu.place = centre ? [x, y] : null;
+    if (centre) {
+      apercu.el.style.left = `${clamp(x - l / 2, 8, r.width - l - 8)}px`;
+      apercu.el.style.top = `${clamp(y - h / 2, 8, r.height - h - 8)}px`;
+      return;
+    }
     const gauche = x + 24 + l > r.width ? x - 24 - l : x + 24;
     apercu.el.style.left = `${clamp(gauche, 8, r.width - l - 8)}px`;
     apercu.el.style.top = `${clamp(y - h / 2, 8, r.height - h - 8)}px`;
@@ -5896,14 +6066,17 @@ const Table3D = (() => {
   // Écran en hauteur : vue plus plongeante pour que le plateau occupe la place.
   const polaireBase = (v = VUES[vue]) => Math.max(POL_MIN, camera.aspect < 1 ? v.pol - 0.3 : v.pol);
 
+  const zoneVue = (v) => (MOBILE && v.portrait && camera.aspect < 1 ? v.portrait : v.zone);
+
   // Point regardé par une vue, dans le repère du joueur.
   function viseVue(v) {
-    const [x0, x1, z0, z1] = v.zone;
+    const [x0, x1, z0, z1] = zoneVue(v);
     return V((x0 + x1) / 2, 0, v.vise ?? (z0 + z1) / 2);
   }
 
   function changerVue(i) {
     vue = (i + VUES.length) % VUES.length;
+    recentrer();
     if (!glisse) { voulu.dAz = 0; voulu.dPol = 0; }
     return VUES[vue].id;
   }
@@ -5924,7 +6097,7 @@ const Table3D = (() => {
 
   function rayonPour(v) {
     const test = camera.clone();
-    const [x0, x1, z0, z1] = v.zone;
+    const [x0, x1, z0, z1] = zoneVue(v);
     const coins = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]].map(([x, z]) => V(x, 0.15, z));
     const vise = viseVue(v);
     let lo = 2;
@@ -5967,13 +6140,15 @@ const Table3D = (() => {
     echecs: NIVEAUX.map(() => 0), rapide: 0, attente: performance.now() + 3000,
   };
   const ratioQualite = () => Math.max(0.5, Math.min(devicePixelRatio, 2) * NIVEAUX[qualite.niveau]);
-  const tailleOmbres = () => (qualite.niveau >= 3 ? 1024 : 2048);
+  const tailleOmbres = () => (MOBILE || qualite.niveau >= 3 ? 1024 : 2048);
 
   function lireNiveauQualite() {
     try {
       const n = +localStorage.getItem('qualite3d');
-      return Number.isInteger(n) && n >= 0 && n < NIVEAUX.length ? n : 0;
-    } catch { return 0; }
+      const defaut = MOBILE ? 1 : 0;   // un téléphone part un cran plus bas (écran très fin, puce plus modeste)
+      const lu = localStorage.getItem('qualite3d');
+      return lu !== null && Number.isInteger(n) && n >= 0 && n < NIVEAUX.length ? n : defaut;
+    } catch { return MOBILE ? 1 : 0; }
   }
 
   function changerQualite(niveau, maintenant) {
@@ -6056,12 +6231,15 @@ const Table3D = (() => {
     else cam.az += ecartAngle(voulu.az, cam.az) * k;
     cam.pol += (clamp(polaireBase() + voulu.dPol, POL_MIN, POL_MAX) - cam.pol) * k;
     // Changement de vue : la caméra glisse vers la nouvelle cible et la nouvelle distance.
-    const kv = 1 - Math.exp(-dt / 260);
+    // Pendant un pincement, la vue suit les doigts de près.
+    const kv = 1 - Math.exp(-dt / (pince ? 45 : 260));
     const v = VUES[vue];
     const local = viseVue(v);
+    local.x += voulu.panX;
+    local.z += voulu.panZ;
     const [co, si] = [Math.cos(voulu.az), Math.sin(voulu.az)];
     cam.vise.lerp(V(local.x * co + local.z * si, 0, -local.x * si + local.z * co), kv);
-    cam.R += (v.R - cam.R) * kv;
+    cam.R += (v.R * voulu.zoom - cam.R) * kv;
     placerCamera(camera, cam.az, cam.pol, cam.R, cam.vise);
     placerLivres(dt);
     if (biblio.k > 0) cameraBiblio();

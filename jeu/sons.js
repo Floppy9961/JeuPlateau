@@ -54,7 +54,8 @@ const Sons = (() => {
     if (ctx.state === 'suspended') ctx.resume();
     return ctx;
   }
-  ['pointerdown', 'keydown'].forEach((t) => window.addEventListener(t, contexte, { capture: true }));
+  // Safari sur iPhone ne débloque le son qu'à la fin d'un toucher.
+  ['pointerdown', 'keydown', 'touchend', 'click'].forEach((t) => window.addEventListener(t, contexte, { capture: true }));
 
   const hasard = (ecart) => 1 + (Math.random() * 2 - 1) * ecart;
 
