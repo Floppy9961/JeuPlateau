@@ -23,6 +23,7 @@
     document.documentElement.classList.add(window.MOBILE ? 'mobile' : 'pc');
   </script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="orlog/orlog.css">
 </head>
 <body>
   <header id="entete">
@@ -128,6 +129,8 @@
 
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Dés des Neuf Royaumes (orlog/) : chargeur des modèles 3D de three r128, puis le jeu (module, avec la physique cannon-es). -->
+  <script src="orlog/lib/GLTFLoader.js"></script>
   <script src="vr.js"></script>
   <script src="vr3d.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
@@ -145,5 +148,6 @@
   <script src="curseurs.js"></script>
   <script src="avatar.js"></script>
   <script src="ui.js"></script>
+  <script type="module" src="orlog/jeu.js"></script>
 </body>
 </html>

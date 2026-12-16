@@ -672,6 +672,23 @@
 
   Reseau.surMessage((msg) => {
     if (!msg) return;
+    // Partie des Dés des Neuf Royaumes : ses messages (« o-… ») lui reviennent, les pointeurs restent partagés.
+    if (window.Orlog && Orlog.actif) {
+      if (msg.t === 'curseur') Curseurs.recevoir(msg);
+      // le livre des noms est partagé ; une page écrite pour Cités rivales trahit un mauvais code
+      else if (msg.t === 'livre' && msg.jeu === 'orlog') { livreAdverse = msg; if (surLivre) surLivre(msg); }
+      else if (msg.t === 'debut' && msg.jeu === 'orlog') { if (attenteDebut) attenteDebut(msg); }
+      else if (typeof msg.t === 'string' && (msg.t.startsWith('o-') || ['livre', 'debut', 'action'].includes(msg.t))) Orlog.recevoir(msg);
+      return;
+    }
+    if (typeof msg.t === 'string' && (msg.t.startsWith('o-') || msg.jeu === 'orlog')) {
+      // Le code rejoint est celui d'une partie de dés : on le dit, et on revient au menu.
+      if (msg.t === 'o-debut' || msg.t === 'o-salut' || msg.t === 'livre') {
+        avis('Ce code est celui d’une partie des Dés des Neuf Royaumes : choisis ce jeu, puis « Rejoindre une partie ».');
+        adversaireParti();
+      }
+      return;
+    }
     if (msg.t === 'debut' && Reseau.moi() === 1) {
       // La partie démarre (ou redémarre après « Rejouer ») chez l'invité.
       if (attenteDebut) attenteDebut(msg);
@@ -692,7 +709,7 @@
     }
     if (msg.t === 'quitte') adversaireParti();
   });
-  Reseau.surFermeture(adversaireParti);
+  Reseau.surFermeture(() => (window.Orlog && Orlog.actif ? Orlog.adversaireParti() : adversaireParti()));
   // Liaison coupée en cours de route : le réseau tente seul de la rétablir, on le signale le temps qu'il y parvienne.
   Reseau.surCoupure(() => {
     const b = $('#bandeau-reseau');
@@ -873,8 +890,16 @@
     fermerModale();
     $('#statut').innerHTML = '';
     Table3D.introPreparer();
+    // Deux jeux sur la même table : Cités rivales, ou les Dés des Neuf Royaumes (orlog/jeu.js).
+    if (!config && await choisirJeu() === 'orlog') {
+      await window.Orlog.jouer();
+      if (ici === partie) nouvelle();
+      return;
+    }
+    if (ici !== partie) return;
     const choisi = config || await choisirPartie();
     if (ici !== partie) return;
+    if (!choisi) return nouvelle();   // « Changer de jeu »
     const { noms, couleurs, reprise } = choisi;
     const graine = Number.isInteger(choisi.graine) ? choisi.graine : Math.floor(Math.random() * 2 ** 32);
     couleursPartie = couleurs && couleurs.every(couleurJoueur) ? couleurs : ['bleu', 'rouge'];
@@ -915,6 +940,39 @@
     // L'adversaire a pu jouer pendant notre animation de début : ses actions sont rejouées maintenant.
     recues.splice(0).forEach(appliquerAdverse);
     render();
+  }
+
+  // ---------- Choix du jeu ----------
+  // Rend 'cites' ou 'orlog'. Le dernier jeu choisi est mis en avant.
+  function choisirJeu() {
+    Reseau.quitter();
+    $('#bandeau-reseau').hidden = true;
+    let dernier = 'cites';
+    try { dernier = localStorage.getItem('jeu-choisi') || 'cites'; } catch { /* stockage indisponible */ }
+    return new Promise((fini) => {
+      const m = ouvrirModale(`
+        <h2>Choisis ton jeu</h2>
+        <div class="choix-liste choix-jeux">
+          <button class="tuile tuile-jeu ${dernier === 'cites' ? 'dernier' : ''}" data-jeu="cites">
+            <span class="jeu-embleme" aria-hidden="true">🏛️</span>
+            <b>Cités rivales</b>
+            <span>Bâtis ta cité, Âge après Âge : cartes, monuments, armée et savoir. Deux joueurs.</span>
+          </button>
+          <button class="tuile tuile-jeu ${dernier === 'orlog' ? 'dernier' : ''}" data-jeu="orlog">
+            <span class="jeu-embleme" aria-hidden="true">🎲</span>
+            <b>Dés des Neuf Royaumes</b>
+            <span>Duel de dés viking : lance, garde, invoque tes dieux. Contre l'IA ou à deux.</span>
+          </button>
+        </div>
+        <p class="choix-jeux-aide">Les deux jeux se jouent sur ce PC ou en ligne avec un code.</p>`);
+      $('.boite', m).classList.add('fenetre-3d');
+      m.querySelectorAll('[data-jeu]').forEach((b) => b.addEventListener('click', () => {
+        const jeu = b.dataset.jeu;
+        try { localStorage.setItem('jeu-choisi', jeu); } catch { /* stockage indisponible */ }
+        fermerModale();
+        fini(jeu);
+      }));
+    });
   }
 
   // ---------- Choix du mode de jeu ----------
@@ -962,7 +1020,9 @@
             <button class="tuile" data-mode="local"><b>${MOBILE ? 'Sur ce téléphone' : 'Sur ce PC'}</b><span>Deux joueurs sur le même écran, chacun son tour.</span></button>
             <button class="tuile" data-mode="creer"><b>Créer une partie en ligne</b><span>Tu reçois un code à envoyer à ton adversaire.</span></button>
             <button class="tuile" data-mode="rejoindre"><b>Rejoindre une partie</b><span>Saisis le code que ton adversaire t'a envoyé.</span></button>
-          </div>`);
+          </div>
+          <div class="boutons"><button type="button" data-changer-jeu>← Changer de jeu</button></div>`);
+        $('[data-changer-jeu]', m).addEventListener('click', () => { Reseau.quitter(); fermerModale(); fini(null); });
         $('.boite', m).classList.add('fenetre-3d');   // le casque la montre en 3D (vr3d.js)
         // Le code est tiré et son enregistrement commence dès maintenant, avant même le choix du joueur.
         Reseau.preparer();
@@ -1073,7 +1133,7 @@
   // une couleur prise est grisée pour l'autre. La partie part quand les deux noms et les deux couleurs sont là.
   // Sur ce PC, les joueurs écrivent l'un après l'autre ; en ligne, chacun sur sa page, en même temps,
   // et l'on voit l'adversaire écrire. Rend { noms, couleurs, graine? }, ou null si l'adversaire en ligne s'en va.
-  function livreDesNoms({ enLigne = false } = {}) {
+  function livreDesNoms({ enLigne = false, titre = ['Cités', 'rivales'], jeu = null } = {}) {
     const moi = enLigne ? Reseau.moi() : null;
     const champ = (i) => `
       <div class="page-contenu">
@@ -1092,7 +1152,7 @@
         <div class="livre-corps">
           <div class="page page-droite">${champ(1)}</div>
           <div class="volet">
-            <div class="face couverture"><div class="titre-couverture"><span>Cités</span><span>rivales</span></div></div>
+            <div class="face couverture"><div class="titre-couverture">${titre.map((t) => `<span>${t}</span>`).join('')}</div></div>
             <div class="face page page-gauche">${champ(0)}</div>
           </div>
         </div>
@@ -1175,7 +1235,7 @@
     };
 
     const envoyerEtat = () => {
-      if (enLigne) Reseau.envoyer({ t: 'livre', nom: nettoyerNom(champs[moi].value), signe: signe[moi], couleur: couleurs[moi] });
+      if (enLigne) Reseau.envoyer({ t: 'livre', nom: nettoyerNom(champs[moi].value), signe: signe[moi], couleur: couleurs[moi], ...(jeu ? { jeu } : {}) });
     };
 
     return new Promise((fini) => {
@@ -1215,7 +1275,7 @@
         if (!enLigne) return fermer({ noms: [...noms], couleurs: [...couleurs] });
         if (moi !== 0) return;
         const config = { noms: [...noms], couleurs: [...couleurs], graine: Math.floor(Math.random() * 2 ** 32) };
-        Reseau.envoyer({ t: 'debut', ...config });
+        Reseau.envoyer({ t: 'debut', ...config, ...(jeu ? { jeu } : {}) });
         fermer(config);
       };
 
@@ -1299,6 +1359,9 @@
         if (moi === 1) attenteDebut = (msg) => fermer({ noms: msg.noms, couleurs: msg.couleurs, graine: msg.graine });
         ouverte[a] = true;
         if (livreAdverse) surLivre(livreAdverse);
+      } else {
+        // sur ce PC : le livre se range si l'on quitte le jeu pendant qu'il est ouvert
+        livreQuitte = () => { if (termine) return; nettoyer(); livre.remove(); fini(null); };
       }
       majPages();
 
@@ -1328,6 +1391,14 @@
   }
 
   const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // Le livre des noms sert aussi aux Dés des Neuf Royaumes (orlog/jeu.js).
+  window.LivreDesNoms = {
+    ouvrir: (opts) => livreDesNoms(opts),
+    // l'adversaire en ligne est parti (ou s'est trompé de jeu) : le livre ouvert se range et rend null
+    quitter: () => { if (livreQuitte) livreQuitte(); },
+    get ouvert() { return !!$('#livre'); },
+  };
 
   // « <nom> COMMENCE » en grand au milieu de l'écran.
   // Fin d'une animation CSS, ou au pire de sa durée : page en arrière-plan, le navigateur peut la geler.
@@ -1496,6 +1567,12 @@
   replierJournal(journalFerme);
   fleche.addEventListener('click', () => replierJournal(!document.body.classList.contains('journal-ferme')));
   $('#btn-nouvelle').addEventListener('click', () => {
+    // Dés des Neuf Royaumes : retour au choix du jeu (une partie en cours est abandonnée).
+    if (window.Orlog && Orlog.actif) {
+      if (Orlog.enPartie && !confirm(Reseau.enLigne() ? 'Quitter la partie en ligne ?' : 'Abandonner la partie en cours ?')) return;
+      Orlog.quitter();
+      return;
+    }
     if (!confirm(Reseau.enLigne() ? 'Quitter la partie en ligne ?' : 'Abandonner la partie en cours ?')) return;
     if (!Reseau.enLigne()) Sauvegarde.effacer();
     Reseau.envoyer({ t: 'quitte' });

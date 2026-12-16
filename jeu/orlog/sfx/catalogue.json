@@ -1,0 +1,753 @@
+{
+ "dice_roll": [
+  {
+   "id": 94031,
+   "file": "94031.mp3",
+   "name": "Dice Roll.mp3",
+   "user": "LoafDV",
+   "license": "CC0",
+   "url": "https://freesound.org/s/94031/",
+   "dur": 2.99
+  },
+  {
+   "id": 130040,
+   "file": "130040.mp3",
+   "name": "Dices_throw02.wav",
+   "user": "MaxDemianAGL",
+   "license": "CC BY 3.0",
+   "url": "https://freesound.org/s/130040/",
+   "dur": 1.01
+  },
+  {
+   "id": 147531,
+   "file": "147531.mp3",
+   "name": "diceland.wav",
+   "user": "Zaxtor99",
+   "license": "CC0",
+   "url": "https://freesound.org/s/147531/",
+   "dur": 0.7
+  },
+  {
+   "id": 624091,
+   "file": "624091.mp3",
+   "name": "Roll sound",
+   "user": "Magnesus",
+   "license": "CC0",
+   "url": "https://freesound.org/s/624091/",
+   "dur": 0.9
+  }
+ ],
+ "dice_hit": [
+  {
+   "id": 647924,
+   "file": "647924.mp3",
+   "name": "Roll Dice A",
+   "user": "Bw2801",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/647924/",
+   "dur": 0.36
+  },
+  {
+   "id": 647923,
+   "file": "647923.mp3",
+   "name": "Roll Dice B",
+   "user": "Bw2801",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/647923/",
+   "dur": 0.27
+  },
+  {
+   "id": 647922,
+   "file": "647922.mp3",
+   "name": "Roll Dice C",
+   "user": "Bw2801",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/647922/",
+   "dur": 0.4
+  },
+  {
+   "id": 647921,
+   "file": "647921.mp3",
+   "name": "Roll Dice D",
+   "user": "Bw2801",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/647921/",
+   "dur": 0.44
+  }
+ ],
+ "keep": [
+  {
+   "id": 546119,
+   "file": "546119.mp3",
+   "name": "Piece Placement.mp3",
+   "user": "el_boss",
+   "license": "CC0",
+   "url": "https://freesound.org/s/546119/",
+   "dur": 0.11
+  },
+  {
+   "id": 676457,
+   "file": "676457.mp3",
+   "name": "Wooden Blocks",
+   "user": "NearTheAtmoshphere",
+   "license": "CC0",
+   "url": "https://freesound.org/s/676457/",
+   "dur": 0.2
+  },
+  {
+   "id": 815629,
+   "file": "815629.mp3",
+   "name": "GAMEBoard-Samsung Galaxy Smartphone, MCU_Chess, Piece, Place Onto Board, Single_Nicholas Judy_TDC",
+   "user": "designerschoice",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/815629/",
+   "dur": 0.74
+  },
+  {
+   "id": 647923,
+   "file": "647923.mp3",
+   "name": "Roll Dice B",
+   "user": "Bw2801",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/647923/",
+   "dur": 0.27
+  }
+ ],
+ "coin": [
+  {
+   "id": 350869,
+   "file": "350869.mp3",
+   "name": "Coin_C_06",
+   "user": "cabled_mess",
+   "license": "CC0",
+   "url": "https://freesound.org/s/350869/",
+   "dur": 0.5
+  },
+  {
+   "id": 63523,
+   "file": "63523.mp3",
+   "name": "money4.wav",
+   "user": "florian_reinke",
+   "license": "CC0",
+   "url": "https://freesound.org/s/63523/",
+   "dur": 0.75
+  },
+  {
+   "id": 360739,
+   "file": "360739.mp3",
+   "name": "Coin Sound 01",
+   "user": "LilMati",
+   "license": "CC0",
+   "url": "https://freesound.org/s/360739/",
+   "dur": 1.25
+  },
+  {
+   "id": 547603,
+   "file": "547603.mp3",
+   "name": "Coin Splash",
+   "user": "KaysonArgyle",
+   "license": "CC0",
+   "url": "https://freesound.org/s/547603/",
+   "dur": 0.33
+  }
+ ],
+ "favor": [
+  {
+   "id": 789596,
+   "file": "789596.mp3",
+   "name": "Chimes 1 - Short",
+   "user": "13712885766",
+   "license": "CC0",
+   "url": "https://freesound.org/s/789596/",
+   "dur": 1.04
+  },
+  {
+   "id": 789595,
+   "file": "789595.mp3",
+   "name": "Chimes 1 - Medium",
+   "user": "13712885766",
+   "license": "CC0",
+   "url": "https://freesound.org/s/789595/",
+   "dur": 2.05
+  },
+  {
+   "id": 846479,
+   "file": "846479.mp3",
+   "name": "magic spell",
+   "user": "neopolitansixth",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/846479/",
+   "dur": 3.42
+  },
+  {
+   "id": 859301,
+   "file": "859301.mp3",
+   "name": "Stupid chime",
+   "user": "CAT-FOX_ALEX",
+   "license": "CC0",
+   "url": "https://freesound.org/s/859301/",
+   "dur": 2.46
+  }
+ ],
+ "summon": [
+  {
+   "id": 393811,
+   "file": "393811.mp3",
+   "name": "Swish Single 4",
+   "user": "deleted_user_6479820",
+   "license": "CC0",
+   "url": "https://freesound.org/s/393811/",
+   "dur": 0.21
+  },
+  {
+   "id": 830856,
+   "file": "830856.mp3",
+   "name": "whoosh low",
+   "user": "MeanRaccoon",
+   "license": "CC0",
+   "url": "https://freesound.org/s/830856/",
+   "dur": 0.47
+  },
+  {
+   "id": 733890,
+   "file": "733890.mp3",
+   "name": "Whoosh 03",
+   "user": "velcronator",
+   "license": "CC0",
+   "url": "https://freesound.org/s/733890/",
+   "dur": 0.99
+  },
+  {
+   "id": 422495,
+   "file": "422495.mp3",
+   "name": "Swinging staff whoosh (low) 03.wav",
+   "user": "Nightflame",
+   "license": "CC0",
+   "url": "https://freesound.org/s/422495/",
+   "dur": 0.29
+  }
+ ],
+ "axe_helmet": [
+  {
+   "id": 180818,
+   "file": "180818.mp3",
+   "name": "SwordClash03",
+   "user": "32cheeseman32",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/180818/",
+   "dur": 1.23
+  },
+  {
+   "id": 326795,
+   "file": "326795.mp3",
+   "name": "Sword_Clash (46).wav",
+   "user": "JohnBuhr",
+   "license": "CC0",
+   "url": "https://freesound.org/s/326795/",
+   "dur": 1.18
+  },
+  {
+   "id": 326787,
+   "file": "326787.mp3",
+   "name": "Sword_Clash (15).wav",
+   "user": "JohnBuhr",
+   "license": "CC0",
+   "url": "https://freesound.org/s/326787/",
+   "dur": 1.31
+  },
+  {
+   "id": 329962,
+   "file": "329962.mp3",
+   "name": "Topf 2.wav",
+   "user": "soundjoao",
+   "license": "CC0",
+   "url": "https://freesound.org/s/329962/",
+   "dur": 1.26
+  }
+ ],
+ "axe_stone": [
+  {
+   "id": 421928,
+   "file": "421928.mp3",
+   "name": "Chopping wood 01",
+   "user": "micahlg",
+   "license": "CC0",
+   "url": "https://freesound.org/s/421928/",
+   "dur": 0.27
+  },
+  {
+   "id": 442538,
+   "file": "442538.mp3",
+   "name": "TreeChop5.wav",
+   "user": "super8ude",
+   "license": "CC0",
+   "url": "https://freesound.org/s/442538/",
+   "dur": 0.45
+  },
+  {
+   "id": 537435,
+   "file": "537435.mp3",
+   "name": "Wood Chop 8.wav",
+   "user": "wavecal22",
+   "license": "CC0",
+   "url": "https://freesound.org/s/537435/",
+   "dur": 1.56
+  },
+  {
+   "id": 386224,
+   "file": "386224.mp3",
+   "name": "Wood - Chopping 1 snappy",
+   "user": "ldezem",
+   "license": "CC0",
+   "url": "https://freesound.org/s/386224/",
+   "dur": 1.48
+  }
+ ],
+ "arrow_shot": [
+  {
+   "id": 209399,
+   "file": "209399.mp3",
+   "name": "Bow Release",
+   "user": "sgossner",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/209399/",
+   "dur": 0.59
+  },
+  {
+   "id": 65733,
+   "file": "65733.mp3",
+   "name": "bow01.wav",
+   "user": "Erdie",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/65733/",
+   "dur": 0.84
+  },
+  {
+   "id": 394185,
+   "file": "394185.mp3",
+   "name": "Arrow  Loose.wav",
+   "user": "saturdaysoundguy",
+   "license": "CC0",
+   "url": "https://freesound.org/s/394185/",
+   "dur": 0.43
+  },
+  {
+   "id": 443819,
+   "file": "443819.mp3",
+   "name": "40 Soltar Flecha.wav",
+   "user": "checholio",
+   "license": "CC0",
+   "url": "https://freesound.org/s/443819/",
+   "dur": 0.55
+  }
+ ],
+ "arrow_shield": [
+  {
+   "id": 387478,
+   "file": "387478.mp3",
+   "name": "Dart-Thud-1",
+   "user": "CosmicEmbers",
+   "license": "CC BY 3.0",
+   "url": "https://freesound.org/s/387478/",
+   "dur": 0.55
+  },
+  {
+   "id": 387479,
+   "file": "387479.mp3",
+   "name": "Dart Thud 3",
+   "user": "CosmicEmbers",
+   "license": "CC BY 3.0",
+   "url": "https://freesound.org/s/387479/",
+   "dur": 0.74
+  },
+  {
+   "id": 675823,
+   "file": "675823.mp3",
+   "name": "S27-03 Hard arrow thuds into soft wood.wav",
+   "user": "craigsmith",
+   "license": "CC0",
+   "url": "https://freesound.org/s/675823/",
+   "dur": 0.99
+  },
+  {
+   "id": 394185,
+   "file": "394185.mp3",
+   "name": "Arrow  Loose.wav",
+   "user": "saturdaysoundguy",
+   "license": "CC0",
+   "url": "https://freesound.org/s/394185/",
+   "dur": 0.43
+  }
+ ],
+ "stone_break": [
+  {
+   "id": 364711,
+   "file": "364711.mp3",
+   "name": "Stone dropping",
+   "user": "alegemaate",
+   "license": "CC0",
+   "url": "https://freesound.org/s/364711/",
+   "dur": 0.47
+  },
+  {
+   "id": 319226,
+   "file": "319226.mp3",
+   "name": "Single rock hitting wood.wav",
+   "user": "worthahep88",
+   "license": "CC0",
+   "url": "https://freesound.org/s/319226/",
+   "dur": 0.38
+  },
+  {
+   "id": 398696,
+   "file": "398696.mp3",
+   "name": "Shake, Pepples, Slow Pebble Tumble High.wav",
+   "user": "bbrocer",
+   "license": "CC0",
+   "url": "https://freesound.org/s/398696/",
+   "dur": 1.14
+  },
+  {
+   "id": 389724,
+   "file": "389724.mp3",
+   "name": "Rolling Rocks 06",
+   "user": "Uminari",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/389724/",
+   "dur": 0.59
+  }
+ ],
+ "grab": [
+  {
+   "id": 609569,
+   "file": "609569.mp3",
+   "name": "GrabItemCloth.wav",
+   "user": "CJspellsfish",
+   "license": "CC0",
+   "url": "https://freesound.org/s/609569/",
+   "dur": 0.45
+  },
+  {
+   "id": 789038,
+   "file": "789038.mp3",
+   "name": "Fabric_Foley_1",
+   "user": "Mediasaur",
+   "license": "CC0",
+   "url": "https://freesound.org/s/789038/",
+   "dur": 0.48
+  },
+  {
+   "id": 563465,
+   "file": "563465.mp3",
+   "name": "ItemPickup.wav",
+   "user": "nicholasdaryl",
+   "license": "CC0",
+   "url": "https://freesound.org/s/563465/",
+   "dur": 0.37
+  },
+  {
+   "id": 328164,
+   "file": "328164.mp3",
+   "name": "Grabbing a single sheet of paper out of someone's hands",
+   "user": "pfranzen",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/328164/",
+   "dur": 0.8
+  }
+ ],
+ "thunder": [
+  {
+   "id": 475094,
+   "file": "475094.mp3",
+   "name": "thunder3.ogg",
+   "user": "Josh74000MC",
+   "license": "CC0",
+   "url": "https://freesound.org/s/475094/",
+   "dur": 3.53
+  },
+  {
+   "id": 195439,
+   "file": "195439.mp3",
+   "name": "strike 3 sec.wav",
+   "user": "Littlebrojay",
+   "license": "CC0",
+   "url": "https://freesound.org/s/195439/",
+   "dur": 3.68
+  },
+  {
+   "id": 810746,
+   "file": "810746.mp3",
+   "name": "loud thunder 02",
+   "user": "mokasza",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/810746/",
+   "dur": 4.06
+  },
+  {
+   "id": 127125,
+   "file": "127125.mp3",
+   "name": "SN-Thunder-1.wav",
+   "user": "westernsynthetics",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/127125/",
+   "dur": 1.29
+  }
+ ],
+ "heal": [
+  {
+   "id": 562292,
+   "file": "562292.mp3",
+   "name": "Heal - Rpg",
+   "user": "colorsCrimsonTears",
+   "license": "CC0",
+   "url": "https://freesound.org/s/562292/",
+   "dur": 1.23
+  },
+  {
+   "id": 530488,
+   "file": "530488.mp3",
+   "name": "Heal Up",
+   "user": "Rickplayer",
+   "license": "CC0",
+   "url": "https://freesound.org/s/530488/",
+   "dur": 0.56
+  },
+  {
+   "id": 531082,
+   "file": "531082.mp3",
+   "name": "Magic spell heal bright bell brid reverb.wav",
+   "user": "ryusa",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/531082/",
+   "dur": 2.26
+  },
+  {
+   "id": 853303,
+   "file": "853303.mp3",
+   "name": "Magic Healing Spell SFX - Fantasy RPG Restore Effect",
+   "user": "TommasoMotteran",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/853303/",
+   "dur": 2.5
+  }
+ ],
+ "smoke": [
+  {
+   "id": 208111,
+   "file": "208111.mp3",
+   "name": "Poof of Smoke",
+   "user": "Planman",
+   "license": "CC0",
+   "url": "https://freesound.org/s/208111/",
+   "dur": 0.92
+  },
+  {
+   "id": 512217,
+   "file": "512217.mp3",
+   "name": "Poof in cloud",
+   "user": "Mateusz_Chenc",
+   "license": "CC0",
+   "url": "https://freesound.org/s/512217/",
+   "dur": 0.83
+  },
+  {
+   "id": 714257,
+   "file": "714257.mp3",
+   "name": "Puff of Smoke",
+   "user": "qubodup",
+   "license": "CC0",
+   "url": "https://freesound.org/s/714257/",
+   "dur": 0.5
+  },
+  {
+   "id": 714258,
+   "file": "714258.mp3",
+   "name": "Cloud Poof",
+   "user": "qubodup",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/714258/",
+   "dur": 0.5
+  }
+ ],
+ "win": [
+  {
+   "id": 392180,
+   "file": "392180.mp3",
+   "name": "Battle_horn_1.wav",
+   "user": "kirmm",
+   "license": "CC0",
+   "url": "https://freesound.org/s/392180/",
+   "dur": 4.84
+  },
+  {
+   "id": 336725,
+   "file": "336725.mp3",
+   "name": "Inception Horn Victory",
+   "user": "Kubatko",
+   "license": "CC0",
+   "url": "https://freesound.org/s/336725/",
+   "dur": 2.95
+  },
+  {
+   "id": 741975,
+   "file": "741975.mp3",
+   "name": "Victory sting 3",
+   "user": "Victor_Natas",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/741975/",
+   "dur": 3.97
+  },
+  {
+   "id": 677859,
+   "file": "677859.mp3",
+   "name": "Game Success Fanfare",
+   "user": "el_boss",
+   "license": "CC0",
+   "url": "https://freesound.org/s/677859/",
+   "dur": 3.38
+  }
+ ],
+ "lose": [
+  {
+   "id": 456963,
+   "file": "456963.mp3",
+   "name": "Failure Drum Sound Effect 2.mp3",
+   "user": "FunWithSound",
+   "license": "CC0",
+   "url": "https://freesound.org/s/456963/",
+   "dur": 2.38
+  },
+  {
+   "id": 634692,
+   "file": "634692.mp3",
+   "name": "Game (of life) Over!",
+   "user": "adh.dreaming",
+   "license": "CC0",
+   "url": "https://freesound.org/s/634692/",
+   "dur": 2.72
+  },
+  {
+   "id": 81627,
+   "file": "81627.mp3",
+   "name": "Middle Tom Of God Wet 020.wav",
+   "user": "Suicidity",
+   "license": "CC0",
+   "url": "https://freesound.org/s/81627/",
+   "dur": 2.95
+  },
+  {
+   "id": 253705,
+   "file": "253705.mp3",
+   "name": "BOLO_Julie_2014_2015_GameOver.wav",
+   "user": "Lysaura",
+   "license": "CC0",
+   "url": "https://freesound.org/s/253705/",
+   "dur": 2.0
+  }
+ ],
+ "round": [
+  {
+   "id": 139506,
+   "file": "139506.mp3",
+   "name": "Drum Hit 2.wav",
+   "user": "robertmcdonald",
+   "license": "CC0",
+   "url": "https://freesound.org/s/139506/",
+   "dur": 2.0
+  },
+  {
+   "id": 687926,
+   "file": "687926.mp3",
+   "name": "JH Big Tom 3 (C 1.5 sec).wav",
+   "user": "Johnnie_Holiday",
+   "license": "CC0",
+   "url": "https://freesound.org/s/687926/",
+   "dur": 1.5
+  },
+  {
+   "id": 441646,
+   "file": "441646.mp3",
+   "name": "TAIKOENS.wav",
+   "user": "xtrgamr",
+   "license": "CC BY 4.0",
+   "url": "https://freesound.org/s/441646/",
+   "dur": 0.51
+  },
+  {
+   "id": 348243,
+   "file": "348243.mp3",
+   "name": "PUNCH-BOXING-02.wav",
+   "user": "newagesoup",
+   "license": "CC0",
+   "url": "https://freesound.org/s/348243/",
+   "dur": 1.28
+  }
+ ],
+ "click": [
+  {
+   "id": 321083,
+   "file": "321083.mp3",
+   "name": "Wooden Click",
+   "user": "BenjaminNelan",
+   "license": "CC0",
+   "url": "https://freesound.org/s/321083/",
+   "dur": 0.09
+  },
+  {
+   "id": 321082,
+   "file": "321082.mp3",
+   "name": "Wooden Hover",
+   "user": "BenjaminNelan",
+   "license": "CC0",
+   "url": "https://freesound.org/s/321082/",
+   "dur": 0.09
+  },
+  {
+   "id": 528561,
+   "file": "528561.mp3",
+   "name": "Soft UI Button Click",
+   "user": "Jummit",
+   "license": "CC0",
+   "url": "https://freesound.org/s/528561/",
+   "dur": 0.24
+  },
+  {
+   "id": 342200,
+   "file": "342200.mp3",
+   "name": "Videogame Menu BUTTON CLICK",
+   "user": "Christopherderp",
+   "license": "CC0",
+   "url": "https://freesound.org/s/342200/",
+   "dur": 0.14
+  }
+ ],
+ "ambience": [
+  {
+   "id": 326313,
+   "file": "326313.mp3",
+   "name": "Tavern_Ambience_Inside_Laughter.WAV",
+   "user": "ivolipa",
+   "license": "CC0",
+   "url": "https://freesound.org/s/326313/",
+   "dur": 37.49
+  },
+  {
+   "id": 350757,
+   "file": "350757.mp3",
+   "name": "campfire.wav",
+   "user": "aerror",
+   "license": "CC0",
+   "url": "https://freesound.org/s/350757/",
+   "dur": 39.56
+  },
+  {
+   "id": 414767,
+   "file": "414767.mp3",
+   "name": "Crackling Fire",
+   "user": "samarobryn",
+   "license": "CC0",
+   "url": "https://freesound.org/s/414767/",
+   "dur": 60.0
+  }
+ ]
+}

@@ -21,7 +21,7 @@ const Reseau = (() => {
   const POULS = 2000;          // un signe de vie part toutes les 2 s…
   const SILENCE = 10000;       // …et une liaison muette depuis 10 s est tenue pour coupée
   const REPRISE = 60000;       // liaison coupée : on tente de la rétablir pendant une minute avant d'abandonner
-  const FUGACES = new Set(['curseur', 'vr', 'monument']);   // messages qu'il est inutile de renvoyer après une coupure
+  const FUGACES = new Set(['curseur', 'vr', 'monument', 'o-sel']);   // messages qu'il est inutile de renvoyer après une coupure
 
   let peer = null;          // peer PeerJS retenu, une fois enregistré
   let hote = null;          // écoute de la partie par Relais

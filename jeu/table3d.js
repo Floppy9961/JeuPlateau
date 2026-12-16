@@ -3733,7 +3733,12 @@ const Table3D = (() => {
   ];
 
   function construireTapis() {
-    TAPIS.forEach((t, i) => {
+    TAPIS.forEach(fabriquerTapis);
+  }
+
+  // Un tapis et son rouleau (caché) : t = { x, z, l, p, couleur, axe, sens, y? }. Sert aussi aux autres jeux de la table.
+  function fabriquerTapis(t, i) {
+    {
       const W = t.l + 2 * MARGE_TAPIS;
       const P = t.p + 2 * MARGE_TAPIS;
       const map = texTapis(t.l, t.p, t.couleur, 42 + i * 7);
@@ -3743,7 +3748,7 @@ const Table3D = (() => {
         polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2,
       }));
       m.rotation.x = -Math.PI / 2;
-      m.position.set(t.x, 0.002, t.z);
+      m.position.set(t.x, t.y ?? 0.002, t.z);
       m.receiveShadow = true;
       scene.add(m);
       // Le rouleau : un cylindre couché perpendiculairement au sens du déroulé.
@@ -3760,7 +3765,8 @@ const Table3D = (() => {
       rouleau.visible = false;
       scene.add(rouleau);
       Object.assign(t, { mesh: m, rouleau, cyl, W, P, r0: 0.07 + 0.012 * (t.axe === 'x' ? W : P) });
-    });
+    }
+    return t;
   }
 
   // p : part déroulée (0 → rien, 1 → tapis entier).
@@ -5203,7 +5209,12 @@ const Table3D = (() => {
   // couleurs : feutrine des deux cités (joueur 1, joueur 2).
   function introTapis(couleurs = []) {
     couleurs.forEach((c, i) => teindreTapis(i, c));
-    return Promise.all(TAPIS.map((t, i) => {
+    return deroulerTapis(TAPIS);
+  }
+
+  // Chaque tapis de la liste tombe roulé au bord de sa zone puis se déroule, l'un après l'autre (pas de 200 ms).
+  function deroulerTapis(liste, pas = 200) {
+    return Promise.all(liste.map((t, i) => {
       const long = t.axe === 'x' ? t.W : t.P;
       // Le rouleau ne parcourt que la partie visible de la toile : il s'épuise pile au bout du tapis, sans le dépasser.
       const vide = MARGE_TAPIS - BORD_TAPIS;
@@ -5217,20 +5228,21 @@ const Table3D = (() => {
         // Le rouleau reste entre les deux bouts du tapis : il part en s'appuyant sur le début,
         // et finit son bord avant aligné sur la fin, sans la dépasser.
         const c = bord + t.sens * rr * (1 - 2 * p);
-        if (t.axe === 'x') r.position.set(c, rr + 0.002 + y, t.z);
-        else r.position.set(t.x, rr + 0.002 + y, c);
+        const y0 = t.y ?? 0.002;
+        if (t.axe === 'x') r.position.set(c, rr + y0 + y, t.z);
+        else r.position.set(t.x, rr + y0 + y, c);
         const angle = (p * course) / ((t.r0 + rc) / 2);
         if (t.axe === 'x') r.rotation.set(0, 0, -t.sens * angle);
         else r.rotation.set(t.sens * angle, 0, 0);
       };
       const h = 3.5;
       poser(0, h);
-      Sons.jouer('tapisTombe', i * 200 + 650 * 0.75);
-      Sons.jouer('tapisDeroule', i * 200 + 650);
+      Sons.jouer('tapisTombe', i * pas + 650 * 0.75);
+      Sons.jouer('tapisDeroule', i * pas + 650);
       return anim(650, (k) => {
         r.visible = true;
         poser(0, k < 0.75 ? h * (1 - (k / 0.75) ** 2) : 0.08 * Math.sin(((k - 0.75) / 0.25) * Math.PI));
-      }, i * 200)
+      }, i * pas)
         .then(() => anim(1300 + long * 60, (k) => poser(douce(k))))
         .then(() => anim(160, (k) => r.scale.setScalar(1 - k)))
         .then(() => { r.visible = false; r.scale.setScalar(1); });
@@ -6431,14 +6443,15 @@ const Table3D = (() => {
   function prendreCamera(x, y) {
     // On repart de l'endroit où se trouve la caméra, même si elle revenait encore à sa place.
     voulu.dAz = ecartAngle(cam.az, voulu.az);
-    voulu.dPol = cam.pol - polaireBase();
+    voulu.dPol = cam.pol - (externe.actif ? externe.pol : polaireBase());
     cam.az = voulu.az + voulu.dAz;
     glisse = { x, y, az: voulu.dAz, pol: voulu.dPol };
     survol = null;
   }
   function tournerCamera(x, y) {
     voulu.dAz = glisse.az - (x - glisse.x) * 0.008;
-    voulu.dPol = clamp(glisse.pol - (y - glisse.y) * 0.005, POL_MIN - polaireBase(), POL_MAX - polaireBase());
+    const pb = externe.actif ? externe.pol : polaireBase();
+    voulu.dPol = clamp(glisse.pol - (y - glisse.y) * 0.005, POL_MIN - pb, POL_MAX - pb);
   }
   function lacherCamera() {
     glisse = null;
@@ -6677,6 +6690,32 @@ const Table3D = (() => {
     return hi;
   }
 
+  // ---------- Autre jeu sur la table (mode externe) ----------
+  // Un autre jeu (orlog/) se sert de la salle, de la table et de la nappe : il pose ses objets dans la scène,
+  // choisit le point de vue (vise, distance R, inclinaison pol ; le clic droit tourne toujours autour) et
+  // ses ombres sont recalculées à chaque image tant qu'il est là.
+  const externe = { actif: false, vise: V(), R: 14, pol: POLAIRE, ombre: null };
+
+  function modeExterne(actif) {
+    if (actif === externe.actif) return;
+    externe.actif = actif;
+    // Le jeu déborde du plateau : l'ombre du soleil couvre toute la nappe.
+    const c = soleil.shadow.camera;
+    if (actif) {
+      externe.ombre = { left: c.left, right: c.right, top: c.top, bottom: c.bottom };
+      Object.assign(c, { left: -11, right: 11, top: 11, bottom: -11 });
+    } else if (externe.ombre) Object.assign(c, externe.ombre);
+    c.updateProjectionMatrix();
+    voulu.dAz = 0; voulu.dPol = 0; voulu.zoom = 1; voulu.panX = 0; voulu.panZ = 0;
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  function vueExterne({ vise, R, pol }) {
+    if (vise) externe.vise.copy(vise);
+    if (R) externe.R = R;
+    if (pol) externe.pol = pol;
+  }
+
   // ---------- Boucle d'animation ----------
 
   let ombresSales = false;   // la table a changé hors des animations suivies (sync)
@@ -6883,12 +6922,12 @@ const Table3D = (() => {
     // sans que la caméra reparte dans l'autre sens. Au retour, elle prend le chemin le plus court.
     if (glisse) cam.az += (voulu.az + voulu.dAz - cam.az) * k;
     else cam.az += ecartAngle(voulu.az, cam.az) * k;
-    cam.pol += (clamp(polaireBase() + voulu.dPol, POL_MIN, POL_MAX) - cam.pol) * k;
+    cam.pol += (clamp((externe.actif ? externe.pol : polaireBase()) + voulu.dPol, POL_MIN, POL_MAX) - cam.pol) * k;
     // Changement de vue : la caméra glisse vers la nouvelle cible et la nouvelle distance.
     // Pendant un pincement, la vue suit les doigts de près.
     const kv = 1 - Math.exp(-dt / (deux ? 45 : 260));
-    const v = VUES[vue];
-    const local = viseVue(v);
+    const v = externe.actif ? externe : VUES[vue];
+    const local = externe.actif ? externe.vise.clone() : viseVue(v);
     local.x += voulu.panX;
     local.z += voulu.panZ;
     const [co, si] = [Math.cos(voulu.az), Math.sin(voulu.az)];
@@ -6912,7 +6951,7 @@ const Table3D = (() => {
     }
 
     // Quelque chose bouge sur la table : ses ombres doivent suivre.
-    let bouge = ombresSales || tweens.size > 0;
+    let bouge = ombresSales || tweens.size > 0 || externe.actif;
     ombresSales = false;
 
     for (const e of entites.values()) {
@@ -7273,6 +7312,24 @@ const Table3D = (() => {
     sousPointeur, versEcran, marquer,
     allumerBougies, figerBougies,
     verrouiller: (v) => { verrou = v; },
+    // Pour un autre jeu posé sur la même table (orlog/jeu.js).
+    externe: {
+      scene: () => scene,
+      camera: () => camera,
+      renderer: () => renderer,
+      MOBILE,
+      Y_TABLE: MOBILE ? 0 : -0.4,
+      activer: modeExterne,
+      vue: vueExterne,
+      tapis: (defs) => defs.map((t, i) => { const r = fabriquerTapis(t, 100 + i); derouler(r, 0); r.rouleau.visible = false; return r; }),
+      deroulerTapis,
+      enrouler: (liste) => liste.forEach((t) => { derouler(t, 0); t.rouleau.visible = false; }),
+      retirerTapis: (liste) => liste.forEach((t) => {
+        scene.remove(t.mesh, t.rouleau);
+        t.mesh.geometry.dispose(); t.mesh.material.map.dispose(); t.mesh.material.dispose();
+      }),
+      asseoir: (devant) => asseoir(devant),
+    },
     // Mode léger : estLeger() le dit, leger(actif) le choisit (retenu d'une partie à l'autre).
     estLeger: () => leger.actif,
     leger: (actif) => choisirLeger(actif),
