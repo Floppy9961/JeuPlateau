@@ -61,5 +61,5 @@ Ces tests tournent aussi sur GitHub à chaque modification du jeu, avant la cons
 Le code du projet est sous [licence MIT](LICENSE). Elle ne couvre pas les éléments suivants :
 
 - **Sons du jeu de dés** : Freesound, CC0 ou CC BY selon le fichier. Auteurs et licences dans [CREDITS.md](jeu/orlog/sfx/CREDITS.md).
-- **Musique (`musiques/`) et bruitages (`jeu/sons/`)** : origine et licence à préciser, donc pas de droit de réutilisation accordé ici.
+- **Musique (`musiques/`) et bruitages (`jeu/sons/`)** : sons libres de droits, de sources tierces. Ils restent soumis aux conditions de leur source.
 - **Bibliothèques** : three.js, PeerJS et cannon-es, chacune sous sa propre licence.
